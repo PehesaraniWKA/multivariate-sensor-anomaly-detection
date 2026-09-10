@@ -216,3 +216,35 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Project data and artifacts (keep directory placeholders)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+
+# Local dataset checkout (do not commit)
+metropt+3+dataset/
+
+# Trained model weights / checkpoints
+models/*
+!models/.gitkeep
+
+# Experiment outputs
+results/figures/*
+!results/figures/.gitkeep
+results/metrics/*
+!results/metrics/.gitkeep
+results/predictions/*
+!results/predictions/.gitkeep
+
+# Large data files
+*.csv
+*.parquet
+*.h5
+*.hdf5
+*.pkl
+*.joblib
+*.pt
+*.pth
+*.ckpt

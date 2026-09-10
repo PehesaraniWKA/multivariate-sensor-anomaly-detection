@@ -1,0 +1,51 @@
+# Placeholder configuration for the capstone project.
+# Values will be finalized in later phases. Do not hard-code
+# model hyperparameters in Python source yet.
+
+data:
+  raw_dir: data/raw
+  processed_dir: data/processed
+  # dataset_filename: null
+  # timestamp_column: null
+  # feature_columns: null
+
+split:
+  # train_ratio: null
+  # validation_ratio: null
+  # test_ratio: null
+  # strategy: null  # e.g. chronological
+
+preprocessing:
+  # resampling_rule: null
+  # missing_value_strategy: null
+  # scaling_method: null
+  # clip_outliers: null
+
+isolation_forest:
+  # n_estimators: null
+  # contamination: null
+  # max_samples: null
+  # random_state: null
+
+lstm:
+  # sequence_length: null
+  # hidden_size: null
+  # num_layers: null
+  # dropout: null
+  # learning_rate: null
+  # batch_size: null
+  # epochs: null
+
+threshold:
+  # method: null  # e.g. percentile, mad, validation-based
+  # percentile: null
+  # multiplier: null
+
+anomaly_grouping:
+  # min_event_length: null
+  # merge_gap: null
+  # warning_horizon: null
+
+reproducibility:
+  # seed: null
+  # deterministic: null
