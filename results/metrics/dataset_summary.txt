@@ -1,0 +1,101 @@
+MetroPT-3 Dataset Understanding Summary
+========================================
+Generated (UTC): 2026-09-18T07:21:20.222839+00:00
+
+Source
+------
+Dataset name : MetroPT-3 Dataset
+Official URL : https://archive.ics.uci.edu/dataset/791/metropt+3+dataset
+Local file   : /home/ama/Documents/Ama/multivariate-sensor-anomaly-detection/data/raw/MetroPT3(AirCompressor).csv
+File size    : 218,300,507 bytes (208.188 MiB)
+
+Shape
+-----
+Rows         : 1,516,948
+Columns      : 16
+Column names : timestamp, TP2, TP3, H1, DV_pressure, Reservoirs, Oil_temperature, Motor_current, COMP, DV_eletric, Towers, MPG, LPS, Pressure_switch, Oil_level, Caudal_impulses
+
+Dtypes
+------
+  - timestamp: datetime64[ns]
+  - TP2: float64
+  - TP3: float64
+  - H1: float64
+  - DV_pressure: float64
+  - Reservoirs: float64
+  - Oil_temperature: float64
+  - Motor_current: float64
+  - COMP: float64
+  - DV_eletric: float64
+  - Towers: float64
+  - MPG: float64
+  - LPS: float64
+  - Pressure_switch: float64
+  - Oil_level: float64
+  - Caudal_impulses: float64
+
+Timestamp coverage
+------------------
+Column       : timestamp
+Minimum      : 2020-02-01T00:00:00
+Maximum      : 2020-09-01T03:59:50
+Null count   : 0
+Unique count : 1,516,948
+
+Duplicates
+----------
+Duplicate rows       : 0
+Duplicate timestamps : 0
+
+Missing values
+--------------
+Total missing cells : 0
+  No missing values detected in any column.
+
+Sampling intervals (from timestamp diffs)
+-----------------------------------------
+N intervals          : 1,516,947
+Minimum interval     : 8.0 seconds
+Median interval      : 10.0 seconds
+Maximum interval     : 172918.0 seconds
+Mean interval        : 12.141221809331507 seconds
+Most common interval : 10.0 seconds (count=1,337,521, fraction=0.881719)
+Unique interval count: 337
+Top interval value counts:
+  - 10.0 s : 1,337,521
+  - 9.0 s : 128,277
+  - 12.0 s : 38,321
+  - 13.0 s : 7,988
+  - 11.0 s : 4,471
+  - 21.0 s : 10
+  - 19.0 s : 5
+  - 22.0 s : 4
+  - 20.0 s : 3
+  - 17.0 s : 3
+
+Digital / state column unique values
+------------------------------------
+COMP: values=[0.0, 1.0] n_unique=2
+DV_eletric: values=[0.0, 1.0] n_unique=2
+Towers: values=[0.0, 1.0] n_unique=2
+MPG: values=[0.0, 1.0] n_unique=2
+LPS: values=[0.0, 1.0] n_unique=2
+Pressure_switch: values=[0.0, 1.0] n_unique=2
+Oil_level: values=[0.0, 1.0] n_unique=2
+Caudal_impulses: values=[0.0, 1.0] n_unique=2
+
+Failure / anomaly-related information
+-------------------------------------
+CSV label column present : False
+The MetroPT-3 CSV is unlabeled. Failure windows below are transcribed from the accompanying UCI 'Data Description_Metro.pdf' failure report table.
+Documented failure reports: 4
+  - #1: 2020-04-18 00:00:00 -> 2020-04-18 23:59:00 | Air leak | High stress
+  - #1b: 2020-05-29 23:30:00 -> 2020-05-30 06:00:00 | Air Leak | High stress | Maintenance on 30Apr at 12:00
+  - #3: 2020-06-05 10:00:00 -> 2020-06-07 14:30:00 | Air Leak | High stress | Maintenance on 8Jun at 16:00
+  - #4: 2020-07-15 14:30:00 -> 2020-07-15 19:00:00 | Air Leak | High stress | Maintenance on 16Jul at 00:00
+
+Notes
+-----
+- All numeric statistics were computed from the local CSV contents.
+- Sampling intervals were derived from successive differences of the timestamp column.
+- No normalization, resampling, or anomaly removal was applied.

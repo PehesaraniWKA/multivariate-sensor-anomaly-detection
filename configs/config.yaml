@@ -5,9 +5,9 @@
 data:
   raw_dir: data/raw
   processed_dir: data/processed
-  # dataset_filename: null
-  # timestamp_column: null
-  # feature_columns: null
+  dataset_filename: "MetroPT3(AirCompressor).csv"
+  timestamp_column: timestamp
+  # feature_columns: null  # finalize after modeling phase decisions
 
 split:
   # train_ratio: null

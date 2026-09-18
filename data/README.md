@@ -15,4 +15,9 @@
 
 ## Status
 
-Dataset acquisition and loading are deferred to a later phase. This folder exists so the project layout is ready before any ML work begins.
+Phase 2 uses the real **MetroPT-3** dataset from UCI (local CSV under `data/raw/`).
+
+- Details: [`data/raw/README.md`](raw/README.md)
+- Inspection: `poetry run python scripts/inspect_metropt3.py`
+
+Raw CSV files remain gitignored.

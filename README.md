@@ -15,16 +15,18 @@ Target methods include Isolation Forest and an LSTM autoencoder, with evaluation
 
 ## Current implementation status
 
-**Phase 1 (this commit): project foundation only.**
+**Phase 1:** Poetry environment, repository layout, module stubs, placeholder config.
 
-- Poetry-managed Python environment and dependencies
-- Repository layout (`src/`, `app/`, `configs/`, `data/`, `tests/`, etc.)
-- Placeholder modules (no trained models or ML logic yet)
-- Placeholder `configs/config.yaml`
-- Minimal Streamlit app scaffold
-- Smoke tests for package imports
+**Phase 2 (current): MetroPT-3 data understanding.**
 
-**Not implemented yet:** data pipeline, model training, evaluation, dashboard analytics, or results.
+- Official UCI MetroPT-3 CSV expected in `data/raw/` (gitignored)
+- Raw-data loader (`src/data/loader.py`)
+- Inspection CLI (`scripts/inspect_metropt3.py`)
+- Dataset summaries under `results/metrics/`
+- EDA figures under `results/figures/data_understanding/`
+- Notebook: `notebooks/01_data_understanding.ipynb`
+
+**Not implemented yet:** preprocessing pipeline, model training, thresholding/event detection logic, or dashboard analytics.
 
 ## Environment setup
 
@@ -38,55 +40,52 @@ Requirements:
 poetry install
 ```
 
-This creates a virtual environment and installs runtime plus development dependencies.
+## Dataset (MetroPT-3)
+
+Official source: https://archive.ics.uci.edu/dataset/791/metropt+3+dataset
+
+Place `MetroPT3(AirCompressor).csv` in `data/raw/` (already present locally; not committed).
+
+```bash
+poetry run python scripts/inspect_metropt3.py
+```
+
+See [`data/raw/README.md`](data/raw/README.md).
 
 ## Poetry commands
 
 ```bash
-# Activate / use the project environment
-poetry shell          # optional interactive shell
 poetry run python --version
 poetry run pytest
-
-# Run the Streamlit scaffold
 poetry run streamlit run app/streamlit_app.py
-
-# Add a dependency later (prefer Poetry over pip)
-poetry add <package>
-poetry add --group dev <package>
+poetry run jupyter notebook notebooks/01_data_understanding.ipynb
 ```
 
 ## High-level project structure
 
 ```text
 .
-├── pyproject.toml          # Poetry project and dependencies
-├── poetry.lock             # Locked dependency versions
+├── pyproject.toml
+├── poetry.lock
 ├── README.md
-├── .gitignore
-├── configs/
-│   └── config.yaml         # Placeholder experiment configuration
+├── configs/config.yaml
 ├── data/
-│   ├── raw/                # Raw datasets (not committed)
-│   ├── processed/          # Processed artifacts (not committed)
-│   └── README.md
-├── notebooks/              # Exploratory notebooks
+│   ├── raw/                  # MetroPT-3 CSV (not committed)
+│   └── processed/
+├── notebooks/
+│   └── 01_data_understanding.ipynb
+├── scripts/
+│   └── inspect_metropt3.py
 ├── src/
-│   ├── data/               # Loading and preprocessing stubs
-│   ├── features/           # Sequence generation stubs
-│   ├── models/             # Isolation Forest / LSTM stubs
-│   ├── evaluation/         # Metrics, thresholding, events stubs
-│   └── visualization/      # Plotting stubs
-├── app/
-│   └── streamlit_app.py    # Dashboard scaffold
-├── models/                 # Saved model artifacts (gitignored content)
+│   ├── data/
+│   ├── features/
+│   ├── models/
+│   ├── evaluation/
+│   └── visualization/
+├── app/streamlit_app.py
 ├── results/
-│   ├── figures/
+│   ├── figures/data_understanding/
 │   ├── metrics/
 │   └── predictions/
-└── tests/                  # pytest smoke tests
+└── tests/
 ```
-
-## Data note
-
-Large raw datasets are intentionally excluded from version control. Place raw files under `data/raw/` when you begin Phase 2. Do not commit dataset binaries in this phase.

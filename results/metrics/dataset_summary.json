@@ -1,0 +1,368 @@
+{
+  "generated_at_utc": "2026-09-18T07:21:20.222839+00:00",
+  "source": {
+    "path": "/home/ama/Documents/Ama/multivariate-sensor-anomaly-detection/data/raw/MetroPT3(AirCompressor).csv",
+    "filename": "MetroPT3(AirCompressor).csv",
+    "size_bytes": 218300507,
+    "size_mib": 208.188,
+    "official_dataset_name": "MetroPT-3 Dataset",
+    "official_source_url": "https://archive.ics.uci.edu/dataset/791/metropt+3+dataset"
+  },
+  "shape": {
+    "n_rows": 1516948,
+    "n_columns": 16
+  },
+  "columns": [
+    "timestamp",
+    "TP2",
+    "TP3",
+    "H1",
+    "DV_pressure",
+    "Reservoirs",
+    "Oil_temperature",
+    "Motor_current",
+    "COMP",
+    "DV_eletric",
+    "Towers",
+    "MPG",
+    "LPS",
+    "Pressure_switch",
+    "Oil_level",
+    "Caudal_impulses"
+  ],
+  "dtypes": {
+    "timestamp": "datetime64[ns]",
+    "TP2": "float64",
+    "TP3": "float64",
+    "H1": "float64",
+    "DV_pressure": "float64",
+    "Reservoirs": "float64",
+    "Oil_temperature": "float64",
+    "Motor_current": "float64",
+    "COMP": "float64",
+    "DV_eletric": "float64",
+    "Towers": "float64",
+    "MPG": "float64",
+    "LPS": "float64",
+    "Pressure_switch": "float64",
+    "Oil_level": "float64",
+    "Caudal_impulses": "float64"
+  },
+  "column_groups": {
+    "timestamp": [
+      "timestamp"
+    ],
+    "analogue": [
+      "TP2",
+      "TP3",
+      "H1",
+      "DV_pressure",
+      "Reservoirs",
+      "Oil_temperature",
+      "Motor_current"
+    ],
+    "digital": [
+      "COMP",
+      "DV_eletric",
+      "Towers",
+      "MPG",
+      "LPS",
+      "Pressure_switch",
+      "Oil_level",
+      "Caudal_impulses"
+    ],
+    "other": []
+  },
+  "timestamp": {
+    "column": "timestamp",
+    "min": "2020-02-01T00:00:00",
+    "max": "2020-09-01T03:59:50",
+    "n_null": 0,
+    "n_unique": 1516948
+  },
+  "missing_values": {
+    "total_missing_cells": 0,
+    "columns_with_missing": {},
+    "per_column_counts": {
+      "timestamp": 0,
+      "TP2": 0,
+      "TP3": 0,
+      "H1": 0,
+      "DV_pressure": 0,
+      "Reservoirs": 0,
+      "Oil_temperature": 0,
+      "Motor_current": 0,
+      "COMP": 0,
+      "DV_eletric": 0,
+      "Towers": 0,
+      "MPG": 0,
+      "LPS": 0,
+      "Pressure_switch": 0,
+      "Oil_level": 0,
+      "Caudal_impulses": 0
+    }
+  },
+  "duplicates": {
+    "duplicate_rows": 0,
+    "duplicate_timestamps": 0
+  },
+  "sampling_intervals_seconds": {
+    "min": 8.0,
+    "median": 10.0,
+    "max": 172918.0,
+    "mean": 12.141221809331507,
+    "most_common": 10.0,
+    "most_common_count": 1337521,
+    "most_common_fraction": 0.8817190053442869,
+    "n_intervals": 1516947,
+    "unique_interval_count": 337,
+    "top10_value_counts": [
+      {
+        "seconds": 10.0,
+        "count": 1337521
+      },
+      {
+        "seconds": 9.0,
+        "count": 128277
+      },
+      {
+        "seconds": 12.0,
+        "count": 38321
+      },
+      {
+        "seconds": 13.0,
+        "count": 7988
+      },
+      {
+        "seconds": 11.0,
+        "count": 4471
+      },
+      {
+        "seconds": 21.0,
+        "count": 10
+      },
+      {
+        "seconds": 19.0,
+        "count": 5
+      },
+      {
+        "seconds": 22.0,
+        "count": 4
+      },
+      {
+        "seconds": 20.0,
+        "count": 3
+      },
+      {
+        "seconds": 17.0,
+        "count": 3
+      }
+    ]
+  },
+  "digital_column_uniques": {
+    "COMP": {
+      "n_unique": 2,
+      "values": [
+        0.0,
+        1.0
+      ],
+      "value_counts": {
+        "1.0": 1269620,
+        "0.0": 247328
+      }
+    },
+    "DV_eletric": {
+      "n_unique": 2,
+      "values": [
+        0.0,
+        1.0
+      ],
+      "value_counts": {
+        "0.0": 1273310,
+        "1.0": 243638
+      }
+    },
+    "Towers": {
+      "n_unique": 2,
+      "values": [
+        0.0,
+        1.0
+      ],
+      "value_counts": {
+        "1.0": 1395362,
+        "0.0": 121586
+      }
+    },
+    "MPG": {
+      "n_unique": 2,
+      "values": [
+        0.0,
+        1.0
+      ],
+      "value_counts": {
+        "1.0": 1263108,
+        "0.0": 253840
+      }
+    },
+    "LPS": {
+      "n_unique": 2,
+      "values": [
+        0.0,
+        1.0
+      ],
+      "value_counts": {
+        "0.0": 1511760,
+        "1.0": 5188
+      }
+    },
+    "Pressure_switch": {
+      "n_unique": 2,
+      "values": [
+        0.0,
+        1.0
+      ],
+      "value_counts": {
+        "1.0": 1503958,
+        "0.0": 12990
+      }
+    },
+    "Oil_level": {
+      "n_unique": 2,
+      "values": [
+        0.0,
+        1.0
+      ],
+      "value_counts": {
+        "1.0": 1371557,
+        "0.0": 145391
+      }
+    },
+    "Caudal_impulses": {
+      "n_unique": 2,
+      "values": [
+        0.0,
+        1.0
+      ],
+      "value_counts": {
+        "1.0": 1421542,
+        "0.0": 95406
+      }
+    }
+  },
+  "analogue_describe": {
+    "TP2": {
+      "count": 1516948.0,
+      "mean": 1.3678259663482208,
+      "std": 3.2509296807037575,
+      "min": -0.032,
+      "25%": -0.0139999999999993,
+      "50%": -0.0120000000000004,
+      "75%": -0.009999999999998,
+      "max": 10.676
+    },
+    "TP3": {
+      "count": 1516948.0,
+      "mean": 8.984610701223774,
+      "std": 0.6390950863089508,
+      "min": 0.7300000000000004,
+      "25%": 8.492,
+      "50%": 8.96,
+      "75%": 9.492,
+      "max": 10.302
+    },
+    "H1": {
+      "count": 1516948.0,
+      "mean": 7.5681549004975786,
+      "std": 3.3331995652894286,
+      "min": -0.0360000000000013,
+      "25%": 8.254,
+      "50%": 8.784,
+      "75%": 9.374,
+      "max": 10.288
+    },
+    "DV_pressure": {
+      "count": 1516948.0,
+      "mean": 0.055956189665038424,
+      "std": 0.3824015460354256,
+      "min": -0.032,
+      "25%": -0.0219999999999984,
+      "50%": -0.0199999999999995,
+      "75%": -0.0180000000000006,
+      "max": 9.844
+    },
+    "Reservoirs": {
+      "count": 1516948.0,
+      "mean": 8.985233443730436,
+      "std": 0.6383070418596231,
+      "min": 0.7119999999999997,
+      "25%": 8.494,
+      "50%": 8.96,
+      "75%": 9.492,
+      "max": 10.3
+    },
+    "Oil_temperature": {
+      "count": 1516948.0,
+      "mean": 62.644181738596174,
+      "std": 6.51626108944493,
+      "min": 15.400000000000006,
+      "25%": 57.775000000000006,
+      "50%": 62.7,
+      "75%": 67.25000000000001,
+      "max": 89.05000000000001
+    },
+    "Motor_current": {
+      "count": 1516948.0,
+      "mean": 2.050170803481728,
+      "std": 2.302053413886757,
+      "min": 0.0199999999999995,
+      "25%": 0.04,
+      "50%": 0.0449999999999999,
+      "75%": 3.807500000000001,
+      "max": 9.295
+    }
+  },
+  "failure_anomaly_information": {
+    "csv_contains_label_column": false,
+    "notes": "The MetroPT-3 CSV is unlabeled. Failure windows below are transcribed from the accompanying UCI 'Data Description_Metro.pdf' failure report table.",
+    "documented_failure_reports": [
+      {
+        "id": "1",
+        "start": "2020-04-18 00:00:00",
+        "end": "2020-04-18 23:59:00",
+        "failure": "Air leak",
+        "severity": "High stress",
+        "report_notes": ""
+      },
+      {
+        "id": "1b",
+        "start": "2020-05-29 23:30:00",
+        "end": "2020-05-30 06:00:00",
+        "failure": "Air Leak",
+        "severity": "High stress",
+        "report_notes": "Maintenance on 30Apr at 12:00"
+      },
+      {
+        "id": "3",
+        "start": "2020-06-05 10:00:00",
+        "end": "2020-06-07 14:30:00",
+        "failure": "Air Leak",
+        "severity": "High stress",
+        "report_notes": "Maintenance on 8Jun at 16:00"
+      },
+      {
+        "id": "4",
+        "start": "2020-07-15 14:30:00",
+        "end": "2020-07-15 19:00:00",
+        "failure": "Air Leak",
+        "severity": "High stress",
+        "report_notes": "Maintenance on 16Jul at 00:00"
+      }
+    ],
+    "n_documented_failure_reports": 4
+  },
+  "notes": [
+    "All numeric statistics were computed from the local CSV contents.",
+    "Sampling intervals were derived from successive differences of the timestamp column.",
+    "No normalization, resampling, or anomaly removal was applied."
+  ]
+}

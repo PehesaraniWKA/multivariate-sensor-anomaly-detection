@@ -220,6 +220,7 @@ __marimo__/
 # Project data and artifacts (keep directory placeholders)
 data/raw/*
 !data/raw/.gitkeep
+!data/raw/README.md
 data/processed/*
 !data/processed/.gitkeep
 
@@ -233,8 +234,12 @@ models/*
 # Experiment outputs
 results/figures/*
 !results/figures/.gitkeep
+!results/figures/data_understanding/
+!results/figures/data_understanding/**
 results/metrics/*
 !results/metrics/.gitkeep
+!results/metrics/dataset_summary.json
+!results/metrics/dataset_summary.txt
 results/predictions/*
 !results/predictions/.gitkeep
 
