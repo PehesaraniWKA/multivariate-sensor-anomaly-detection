@@ -14,7 +14,7 @@ from src.visualization.plots import (
     plot_time_series,
     plot_distribution,
     plot_correlation_matrix,
-    savefig,
+    _save_fig as savefig,
 )
 
 
