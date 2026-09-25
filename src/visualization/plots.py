@@ -1,3 +1,64 @@
+"""Reusable plotting utilities for EDA (matplotlib / seaborn).
+
+Functions are lightweight and save figures to disk for non-interactive use.
+"""
+from pathlib import Path
+import matplotlib.pyplot as plt
+import seaborn as sns
+import pandas as pd
+import numpy as np
+
+
+def savefig(fig, path: Path, dpi: int = 150):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, bbox_inches="tight", dpi=dpi)
+    plt.close(fig)
+
+
+def plot_time_series(df: pd.DataFrame, timestamp_col: str, sensors, title: str = None):
+    fig, ax = plt.subplots(figsize=(12, 4 + len(sensors) * 0.6))
+    for col in sensors:
+        ax.plot(df[timestamp_col], df[col], label=col)
+    ax.set_xlabel(timestamp_col)
+    ax.set_ylabel("value")
+    if title:
+        ax.set_title(title)
+    ax.legend(loc="upper right", fontsize="small")
+    return fig
+
+
+def plot_distribution(df: pd.DataFrame, col: str, bins: int = 50):
+    fig, ax = plt.subplots(figsize=(6, 4))
+    sns.histplot(df[col].dropna(), bins=bins, kde=True, ax=ax)
+    ax.set_title(f"Distribution: {col}")
+    return fig
+
+
+def plot_box(df: pd.DataFrame, col: str):
+    fig, ax = plt.subplots(figsize=(6, 3))
+    sns.boxplot(x=df[col], ax=ax)
+    ax.set_title(f"Boxplot: {col}")
+    return fig
+
+
+def plot_correlation_matrix(df: pd.DataFrame, cols=None, cmap="vlag"):
+    if cols is None:
+        cols = df.select_dtypes(include=[np.number]).columns.tolist()
+    corr = df[cols].corr()
+    fig, ax = plt.subplots(figsize=(max(6, len(cols) * 0.3), max(6, len(cols) * 0.3)))
+    sns.heatmap(corr, annot=True, fmt=".2f", cmap=cmap, ax=ax, square=True)
+    ax.set_title("Correlation matrix")
+    return fig
+
+
+def mark_failure_periods(ax, periods, timestamp_col="timestamp", y_min=None, y_max=None, color="red", alpha=0.2):
+    """Draw translucent rectangles on axis `ax` for each (start, end) in periods.
+
+    periods: iterable of (start_timestamp, end_timestamp)
+    """
+    for start, end in periods:
+        ax.axvspan(start, end, color=color, alpha=alpha)
+    return ax
 """Visualization helpers for EDA and anomaly results."""
 
 from __future__ import annotations
