@@ -1,6 +1,6 @@
 """Evaluation, thresholding, and event-detection utilities."""
 
-from .event_detection import group_anomaly_events
+from .event_detection import detect_anomaly_events, group_anomaly_events, match_events_to_failures, save_event_table
 from .metrics import (
     compute_confusion_matrix,
     compute_event_detection_metrics,
@@ -16,10 +16,13 @@ __all__ = [
     "compute_event_detection_metrics",
     "compute_metrics",
     "compute_pr_auc",
+    "detect_anomaly_events",
     "false_positive_rate",
     "group_anomaly_events",
     "label_aware_threshold",
+    "match_events_to_failures",
     "percentile_threshold",
+    "save_event_table",
     "select_threshold",
     "sensitivity_curve",
 ]

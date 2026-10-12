@@ -1,0 +1,123 @@
+import pandas as pd
+import pytest
+
+from evaluation.event_detection import detect_anomaly_events, match_events_to_failures
+
+
+def test_detect_anomaly_events_simple_consecutive_block():
+    timestamps = pd.date_range("2020-01-01 00:00:00", periods=5, freq="30s")
+    predictions = [0, 1, 1, 1, 0]
+    scores = [0.10, 0.80, 0.90, 0.70, 0.20]
+
+    events = detect_anomaly_events(
+        timestamps,
+        predictions=predictions,
+        anomaly_scores=scores,
+        max_gap="0s",
+        min_duration="0s",
+        min_anomaly_count=1,
+        model="demo",
+    )
+
+    assert len(events) == 1
+    row = events.iloc[0]
+    assert row["start_time"] == timestamps[1]
+    assert row["end_time"] == timestamps[3]
+    assert row["duration"] == pd.Timedelta(seconds=60)
+    assert row["anomaly_count"] == 3
+    assert row["max_score"] == 0.90
+    assert row["mean_score"] == pytest.approx(0.80)
+    assert row["model"] == "demo"
+
+
+def test_detect_anomaly_events_separated_events():
+    timestamps = pd.date_range("2020-01-01 00:00:00", periods=6, freq="30s")
+    predictions = [0, 1, 1, 0, 1, 0]
+
+    events = detect_anomaly_events(
+        timestamps,
+        predictions=predictions,
+        anomaly_scores=[0.1, 0.7, 0.8, 0.1, 0.6, 0.2],
+        max_gap="0s",
+        min_duration="0s",
+        min_anomaly_count=1,
+    )
+
+    assert len(events) == 2
+    assert events.iloc[0]["anomaly_count"] == 2
+    assert events.iloc[1]["anomaly_count"] == 1
+
+
+def test_detect_anomaly_events_merge_nearby_gap():
+    timestamps = pd.to_datetime([
+        "2020-01-01 00:00:00",
+        "2020-01-01 00:30:00",
+        "2020-01-01 01:00:00",
+        "2020-01-01 01:30:00",
+        "2020-01-01 02:00:00",
+    ])
+    predictions = [1, 0, 1, 1, 0]
+
+    events = detect_anomaly_events(
+        timestamps,
+        predictions=predictions,
+        anomaly_scores=[0.7, 0.1, 0.8, 0.9, 0.1],
+        max_gap="90min",
+        min_duration="0s",
+        min_anomaly_count=1,
+    )
+
+    assert len(events) == 1
+    assert events.iloc[0]["start_time"] == timestamps[0]
+    assert events.iloc[0]["end_time"] == timestamps[3]
+    assert events.iloc[0]["anomaly_count"] == 3
+
+
+def test_detect_anomaly_events_min_duration_filtering():
+    timestamps = pd.date_range("2020-01-01 00:00:00", periods=3, freq="30s")
+    predictions = [1, 0, 1]
+
+    events = detect_anomaly_events(
+        timestamps,
+        predictions=predictions,
+        anomaly_scores=[0.8, 0.1, 0.7],
+        max_gap="0s",
+        min_duration="60s",
+        min_anomaly_count=1,
+    )
+
+    assert events.empty
+
+
+def test_match_events_to_failures_overlap_rule():
+    timestamps = pd.date_range("2020-01-01 00:05:00", periods=4, freq="300s")
+    predictions = [0, 1, 1, 0]
+    events = detect_anomaly_events(
+        timestamps,
+        predictions=predictions,
+        anomaly_scores=[0.1, 0.8, 0.9, 0.1],
+        max_gap="0s",
+        min_duration="0s",
+        min_anomaly_count=1,
+    )
+
+    failure_windows = [(pd.Timestamp("2020-01-01 00:10:00"), pd.Timestamp("2020-01-01 00:20:00"))]
+    matches = match_events_to_failures(events, failure_windows, match_rule="overlap")
+
+    assert bool(matches.iloc[0]["detected"]) is True
+    assert matches.iloc[0]["matched_failure_id"] == 0
+
+    non_overlap_events = pd.DataFrame([
+        {
+            "event_id": 1,
+            "start_time": pd.Timestamp("2020-01-01 00:30:00"),
+            "end_time": pd.Timestamp("2020-01-01 00:35:00"),
+            "duration": pd.Timedelta(minutes=5),
+            "anomaly_count": 2,
+            "max_score": 0.7,
+            "mean_score": 0.6,
+            "model": "demo",
+        }
+    ])
+    non_overlap = match_events_to_failures(non_overlap_events, failure_windows, match_rule="overlap")
+    assert bool(non_overlap.iloc[0]["detected"]) is False
