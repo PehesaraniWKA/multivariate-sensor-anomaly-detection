@@ -4,6 +4,11 @@ The project evaluates industrial anomaly alerts as events rather than as isolate
 observation spikes. A detection is considered valid only when it overlaps a known
 failure window; early-warning behavior is not treated as a direct match unless the
 caller explicitly opts into a non-zero pre-window.
+
+Sensor-level interpretability is intentionally framed as reconstruction-error
+analysis rather than causal fault attribution. In other words, the model indicates
+which sensors exhibited the largest reconstruction error during the event, and we
+report that as a diagnostic signal rather than proof of root cause.
 """
 
 from __future__ import annotations
@@ -13,6 +18,7 @@ from typing import Any, Iterable, Sequence
 
 import numpy as np
 import pandas as pd
+import torch
 
 
 def _as_timedelta(value: str | int | float | pd.Timedelta | None, *, default: pd.Timedelta) -> pd.Timedelta:
@@ -298,9 +304,131 @@ def save_event_table(
     return filename
 
 
+def _event_window_mask(
+    timestamps: pd.Series,
+    event_start: pd.Timestamp,
+    event_end: pd.Timestamp,
+    *,
+    window_size: int,
+    stride: int = 1,
+) -> list[int]:
+    start_indices: list[int] = []
+    for start in range(0, max(0, len(timestamps) - window_size + 1), stride):
+        window_ts = timestamps.iloc[start : start + window_size]
+        if window_ts.empty:
+            continue
+        if (window_ts.iloc[0] <= event_end) and (window_ts.iloc[-1] >= event_start):
+            start_indices.append(start)
+    return start_indices
+
+
+def compute_lstm_sensor_contributions(
+    model: Any,
+    df: pd.DataFrame,
+    events: pd.DataFrame,
+    *,
+    feature_columns: Sequence[str],
+    timestamp_column: str = "timestamp",
+    window_size: int = 60,
+    stride: int = 1,
+    top_n: int | None = None,
+) -> pd.DataFrame:
+    """Compute per-sensor reconstruction-error contributions for each event.
+
+    This is intended for LSTM autoencoders, where the reconstruction error is a
+    direct and interpretable quantity. A larger error indicates that the model
+    reconstructed a sensor poorly during that event. We do not interpret this as
+    causal proof of a fault source; we frame it as the sensor that exhibited the
+    largest reconstruction error during the anomaly window.
+    """
+    if events.empty:
+        return pd.DataFrame(columns=["event_id", "sensor", "average_error", "maximum_error", "rank"])
+
+    ts = pd.to_datetime(df[timestamp_column], errors="coerce")
+    device = getattr(model, "device", torch.device("cpu"))
+    rows: list[dict[str, Any]] = []
+
+    for _, event_row in events.iterrows():
+        event_id = int(event_row.get("event_id", 0))
+        event_start = pd.Timestamp(event_row["start_time"])
+        event_end = pd.Timestamp(event_row["end_time"])
+        start_indices = _event_window_mask(ts, event_start, event_end, window_size=window_size, stride=stride)
+        if not start_indices:
+            continue
+
+        aggregated = np.zeros((len(feature_columns), 2), dtype=float)
+        for start_idx in start_indices:
+            window_df = df.iloc[start_idx : start_idx + window_size][list(feature_columns)]
+            window_values = window_df.to_numpy(dtype=np.float32)
+            batch = torch.from_numpy(window_values).unsqueeze(0).to(device)
+            with torch.no_grad():
+                reconstruction = model.model(batch)
+                error = (batch - reconstruction).pow(2)
+            sensor_error = error.mean(dim=1).cpu().numpy()  # [window_size, n_features]
+            aggregated[:, 0] += sensor_error.mean(axis=0)
+            aggregated[:, 1] = np.maximum(aggregated[:, 1], sensor_error.max(axis=0))
+
+        nm = len(start_indices)
+        avg_by_sensor = aggregated[:, 0] / max(nm, 1)
+        max_by_sensor = aggregated[:, 1]
+
+        ranking = pd.Series(avg_by_sensor, index=feature_columns).sort_values(ascending=False)
+        if top_n is not None:
+            ranking = ranking.head(top_n)
+
+        for rank, (sensor, avg_err) in enumerate(ranking.items(), start=1):
+            idx = list(feature_columns).index(sensor)
+            rows.append({
+                "event_id": event_id,
+                "sensor": sensor,
+                "average_error": float(avg_err),
+                "maximum_error": float(max_by_sensor[idx]),
+                "rank": int(rank),
+            })
+
+    contributions = pd.DataFrame(rows, columns=["event_id", "sensor", "average_error", "maximum_error", "rank"])
+    if contributions.empty:
+        return contributions
+    return contributions.sort_values(["event_id", "rank"]).reset_index(drop=True)
+
+
+def save_sensor_contributions(
+    contributions: pd.DataFrame,
+    *,
+    output_path: str | Path = "results/metrics/sensor_contributions.csv",
+) -> Path:
+    """Persist per-event sensor contribution summaries to CSV."""
+    path = Path(output_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    contributions = contributions.copy()
+    if "event_id" not in contributions.columns:
+        contributions["event_id"] = 0
+    columns = ["event_id", "sensor", "average_error", "maximum_error", "rank"]
+    for col in columns:
+        if col not in contributions.columns:
+            contributions[col] = None
+    contributions = contributions[columns]
+    contributions.to_csv(path, index=False)
+    return path
+
+
+def isolation_forest_event_limitations() -> str:
+    """Return the explicit limitation for Isolation Forest sensor interpretation."""
+    return (
+        "Isolation Forest does not provide a directly interpretable per-sensor contribution "
+        "for the anomaly score used here because the score is based on splitting behaviour "
+        "across many trees, not a direct reconstruction error for each variable. We therefore "
+        "report only LSTM reconstruction-error attribution and avoid claiming sensor-level "
+        "causality from the Isolation Forest score."
+    )
+
+
 __all__ = [
     "detect_anomaly_events",
     "group_anomaly_events",
     "match_events_to_failures",
+    "compute_lstm_sensor_contributions",
+    "isolation_forest_event_limitations",
     "save_event_table",
+    "save_sensor_contributions",
 ]

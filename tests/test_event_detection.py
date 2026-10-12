@@ -1,7 +1,9 @@
+import numpy as np
 import pandas as pd
 import pytest
 
 from evaluation.event_detection import detect_anomaly_events, match_events_to_failures
+from visualization.plots import plot_event_sensor_summary
 
 
 def test_detect_anomaly_events_simple_consecutive_block():
@@ -121,3 +123,32 @@ def test_match_events_to_failures_overlap_rule():
     ])
     non_overlap = match_events_to_failures(non_overlap_events, failure_windows, match_rule="overlap")
     assert bool(non_overlap.iloc[0]["detected"]) is False
+
+
+def test_plot_event_sensor_summary_handles_misaligned_scores():
+    df = pd.DataFrame(
+        {
+            "timestamp": pd.date_range("2020-01-01 00:00:00", periods=12, freq="30s"),
+            "sensor_a": np.linspace(0.0, 1.0, 12),
+            "sensor_b": np.linspace(1.0, 2.0, 12),
+        }
+    )
+    timestamps = df["timestamp"]
+    score_series = np.linspace(0.1, 1.0, 20)
+    sensor_contributions = pd.DataFrame([
+        {"event_id": 1, "sensor": "sensor_a", "average_error": 0.8, "maximum_error": 1.2, "rank": 1},
+        {"event_id": 1, "sensor": "sensor_b", "average_error": 0.4, "maximum_error": 0.7, "rank": 2},
+    ])
+
+    fig = plot_event_sensor_summary(
+        df,
+        timestamps,
+        score_series,
+        sensor_contributions,
+        event_id=1,
+        event_start="2020-01-01 00:00:00",
+        event_end="2020-01-01 00:05:00",
+    )
+
+    assert fig is not None
+    assert len(fig.axes) == 2

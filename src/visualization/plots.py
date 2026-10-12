@@ -95,6 +95,83 @@ def plot_anomaly_scores(
     return fig
 
 
+def _align_score_series_to_timestamps(
+    timestamps: pd.Series | Sequence[Any],
+    score_series: Sequence[float],
+) -> tuple[pd.Series, np.ndarray]:
+    """Align score values to the available timestamp index when score arrays are window-level.
+
+    Some downstream code passes raw observation timestamps alongside window-level
+    anomaly scores. In that case, the score series is longer than the timestamp
+    index, so the safest behavior is to truncate to the shared length instead of
+    crashing during plotting.
+    """
+    ts = pd.to_datetime(pd.Series(timestamps), errors="coerce")
+    score_arr = np.asarray(score_series, dtype=float)
+    if len(ts) == len(score_arr):
+        return ts, score_arr
+
+    common_len = min(len(ts), len(score_arr))
+    if common_len <= 0:
+        return ts.iloc[:0], score_arr[:0]
+
+    return ts.iloc[:common_len].reset_index(drop=True), score_arr[:common_len]
+
+
+def plot_event_sensor_summary(
+    df: pd.DataFrame,
+    timestamps: pd.Series | Sequence[Any],
+    score_series: Sequence[float],
+    sensor_contributions: pd.DataFrame,
+    *,
+    event_id: int,
+    event_start: Any,
+    event_end: Any,
+    top_n: int = 5,
+    output_path: str | Path | None = None,
+) -> plt.Figure | Path:
+    """Plot one representative anomaly event and its dominant sensors.
+
+    The interpretation focuses on which sensors exhibited the largest reconstruction
+    error during the event; it does not imply causal fault origin.
+    """
+    event_rows = sensor_contributions[sensor_contributions["event_id"] == event_id].sort_values("rank").head(top_n)
+    if event_rows.empty:
+        raise ValueError(f"No sensor contributions found for event_id={event_id}")
+
+    top_sensors = event_rows["sensor"].tolist()
+    ts, score_arr = _align_score_series_to_timestamps(timestamps, score_series)
+    event_mask = (ts >= pd.Timestamp(event_start)) & (ts <= pd.Timestamp(event_end))
+    event_df = df[(pd.to_datetime(df["timestamp"]) >= pd.Timestamp(event_start)) & (pd.to_datetime(df["timestamp"]) <= pd.Timestamp(event_end))].copy()
+
+    fig, axes = plt.subplots(2, 1, figsize=(14, 8), sharex=True)
+    if event_mask.any():
+        axes[0].plot(ts[event_mask], score_arr[event_mask], color="#1f77b4")
+    else:
+        axes[0].plot(ts, score_arr, color="#1f77b4", alpha=0.5)
+    axes[0].axvspan(pd.Timestamp(event_start), pd.Timestamp(event_end), color="red", alpha=0.12)
+    axes[0].set_title(f"Anomaly score during event {event_id}")
+    axes[0].set_ylabel("anomaly score")
+    axes[0].grid(alpha=0.25)
+
+    for sensor in top_sensors:
+        axes[1].plot(pd.to_datetime(event_df["timestamp"]), event_df[sensor], label=sensor)
+    axes[1].set_title("Top contributing sensors during the event")
+    axes[1].set_xlabel("timestamp")
+    axes[1].set_ylabel("sensor value")
+    axes[1].legend(loc="upper right", fontsize="small")
+    axes[1].grid(alpha=0.25)
+    fig.suptitle(
+        "Sensor interpretation: the largest reconstruction error identifies the most anomalous sensors during this event, "
+        "without implying causation.",
+        fontsize=10,
+    )
+
+    if output_path is not None:
+        return _save_fig(fig, Path(output_path))
+    return fig
+
+
 def plot_timeline_coverage(timestamps: pd.Series, output_path: str | Path) -> Path:
     ts = pd.to_datetime(timestamps)
     daily = ts.dt.floor("D").value_counts().sort_index()
