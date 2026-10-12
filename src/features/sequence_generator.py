@@ -8,6 +8,9 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from data.understanding import DOCUMENTED_FAILURE_REPORTS
+from data.window_dataset import filter_failure_windows
+
 
 def compute_default_window_size(sampling_interval_seconds: float | int | None = None) -> int:
     """Return a reasonable default window size in timesteps.
@@ -31,6 +34,7 @@ def generate_sequences(
     window_size: int = 60,
     stride: int = 1,
     include_target: bool = False,
+    failure_windows: list[dict[str, str]] | None = None,
 ) -> np.ndarray:
     """Generate a 3D numpy array of shape (n_sequences, window_size, n_features).
 
@@ -48,18 +52,34 @@ def generate_sequences(
 
     if feature_columns is None:
         feature_columns = [col for col in df.columns if col != timestamp_column]
-    X = df[feature_columns].to_numpy(dtype=np.float32)
 
-    n_samples = len(X)
-    n_sequences = max(0, (n_samples - window_size) // stride + 1)
-    if n_sequences == 0:
+    if failure_windows is None:
+        failure_windows = []
+
+    timestamps = pd.to_datetime(df[timestamp_column], errors="coerce")
+    valid_starts: list[int] = []
+    for start in range(0, max(0, len(df) - window_size + 1), stride):
+        window_ts = timestamps.iloc[start : start + window_size]
+        if window_ts.empty:
+            continue
+        overlaps = False
+        for report in failure_windows:
+            start_ts = pd.to_datetime(report.get("start"))
+            end_ts = pd.to_datetime(report.get("end"))
+            if pd.isna(start_ts) or pd.isna(end_ts):
+                continue
+            if (window_ts.iloc[0] <= end_ts) and (window_ts.iloc[-1] >= start_ts):
+                overlaps = True
+                break
+        if not overlaps:
+            valid_starts.append(start)
+
+    if not valid_starts:
         return np.empty((0, window_size, len(feature_columns)), dtype=np.float32)
 
-    sequences = np.empty((n_sequences, window_size, len(feature_columns)), dtype=np.float32)
-    for i in range(n_sequences):
-        start = i * stride
-        end = start + window_size
-        sequences[i] = X[start:end]
+    sequences = np.empty((len(valid_starts), window_size, len(feature_columns)), dtype=np.float32)
+    for i, start in enumerate(valid_starts):
+        sequences[i] = df[feature_columns].iloc[start : start + window_size].to_numpy(dtype=np.float32)
 
     return sequences
 
@@ -82,6 +102,7 @@ def generate_split_sequences(
             timestamp_column=timestamp_column,
             window_size=window_size,
             stride=stride,
+            failure_windows=DOCUMENTED_FAILURE_REPORTS,
         ),
         "validation": generate_sequences(
             validation_df,
@@ -89,6 +110,7 @@ def generate_split_sequences(
             timestamp_column=timestamp_column,
             window_size=window_size,
             stride=stride,
+            failure_windows=None,
         ),
         "test": generate_sequences(
             test_df,
@@ -96,6 +118,7 @@ def generate_split_sequences(
             timestamp_column=timestamp_column,
             window_size=window_size,
             stride=stride,
+            failure_windows=None,
         ),
     }
 

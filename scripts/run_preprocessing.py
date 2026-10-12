@@ -7,21 +7,21 @@ This script is intentionally conservative: it does not drop records, only
 applies scaling (fit on train only) to numeric features and writes outputs.
 """
 from pathlib import Path
-import json
 import sys
 
 import pandas as pd
 
 try:
-    from src.data.loader import load_config, resolve_raw_csv_path, load_raw_data
-    from src.data.preprocessing import (
+    from data.loader import load_config, resolve_raw_csv_path, load_raw_data
+    from data.preprocessing import (
         validate_dataframe,
         chronological_split,
+        timestamp_split,
         TrainOnlyScaler,
         save_preprocessing_summary,
     )
-    from src.data.understanding import ANALOGUE_CANDIDATES, DIGITAL_CANDIDATES
-except Exception as exc:  # pragma: no cover - helpful error when imports fail
+    from data.understanding import ANALOGUE_CANDIDATES, DIGITAL_CANDIDATES
+except Exception as exc:
     print("Failed to import project modules:", exc)
     sys.exit(2)
 
@@ -46,8 +46,24 @@ def main():
         digital_candidates=DIGITAL_CANDIDATES,
     )
 
-    # Chronological split (defaults: 0.7/0.15/0.15)
-    splits = chronological_split(df_valid, timestamp_column=timestamp_column)
+    split_cfg = cfg.get("split") or {}
+    strategy = split_cfg.get("strategy", "fraction")
+
+    if strategy == "timestamp":
+        splits = timestamp_split(
+            df_valid,
+            timestamp_column=timestamp_column,
+            train_end=split_cfg["train_end"],
+            validation_end=split_cfg["validation_end"],
+        )
+    else:
+        splits = chronological_split(
+            df_valid,
+            timestamp_column=timestamp_column,
+            train_frac=float(split_cfg.get("train_frac", 0.7)),
+            val_frac=float(split_cfg.get("val_frac", 0.15)),
+            test_frac=float(split_cfg.get("test_frac", 0.15)),
+        )
 
     # Determine numeric features to scale (exclude timestamp)
     numeric_cols = [
@@ -74,6 +90,7 @@ def main():
     metrics_dir = Path(repo_root) / "results" / "metrics"
     metrics_dir.mkdir(parents=True, exist_ok=True)
 
+    split_ts = splits.get("split_timestamps", {})
     summary = {
         "n_rows": int(len(df_valid)),
         "n_features": int(df_valid.shape[1]),
@@ -81,8 +98,10 @@ def main():
         "selected_numeric_features": numeric_cols,
         "split_sizes": {k: int(len(v)) for k, v in splits.items() if k in ("train", "validation", "test")},
         "split_timestamps": {
-            "train_end": splits.get("split_timestamps", {}).get("train_end"),
-            "val_end": splits.get("split_timestamps", {}).get("val_end"),
+            "train_end": split_ts.get("train_end"),
+            "validation_end": split_ts.get("validation_end"),
+            "val_end": split_ts.get("validation_end"),
+            "test_start": split_ts.get("test_start"),
         },
         "scaling": "StandardScaler (train-only)",
     }

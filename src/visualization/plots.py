@@ -65,8 +65,34 @@ def mark_failure_periods(ax: plt.Axes, periods: Iterable[tuple[Any, Any]], color
     return ax
 
 
-def plot_anomaly_scores(*args, **kwargs):
-    raise NotImplementedError("Anomaly-score visualization is not implemented yet.")
+def plot_anomaly_scores(
+    timestamps: pd.Series | Sequence[Any],
+    scores: Sequence[float],
+    *,
+    threshold: float | None = None,
+    failure_windows: Iterable[tuple[Any, Any]] | None = None,
+    output_path: str | Path | None = None,
+    title: str = "Anomaly score timeline",
+) -> plt.Figure | Path:
+    """Plot anomaly scores against time and highlight known failure periods."""
+    ts = pd.to_datetime(timestamps)
+    score_arr = np.asarray(scores, dtype=float)
+    fig, ax = plt.subplots(figsize=(14, 4))
+    ax.plot(ts, score_arr, color="#1f77b4", linewidth=1.2, label="anomaly score")
+    if threshold is not None:
+        ax.axhline(threshold, color="#d62728", linestyle="--", linewidth=1.5, label=f"decision threshold = {threshold:.3f}")
+    if failure_windows is not None:
+        for start, end in failure_windows:
+            ax.axvspan(pd.Timestamp(start), pd.Timestamp(end), color="red", alpha=0.12)
+    ax.set_title(title)
+    ax.set_xlabel("timestamp")
+    ax.set_ylabel("anomaly score")
+    ax.grid(alpha=0.25)
+    if threshold is not None:
+        ax.legend(loc="upper right")
+    if output_path is not None:
+        return _save_fig(fig, Path(output_path))
+    return fig
 
 
 def plot_timeline_coverage(timestamps: pd.Series, output_path: str | Path) -> Path:

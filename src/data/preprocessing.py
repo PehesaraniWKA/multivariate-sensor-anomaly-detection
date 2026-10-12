@@ -181,6 +181,45 @@ def chronological_split(
     }
     return {"train": train, "validation": val, "test": test, "split_timestamps": split_timestamps}
 
+def timestamp_split(
+    df: pd.DataFrame,
+    *,
+    timestamp_column: str = "timestamp",
+    train_end: str,
+    validation_end: str,
+) -> Dict[str, Any]:
+    """Split by explicit timestamps.
+
+    train:  timestamp < train_end
+    val:    train_end <= timestamp < validation_end
+    test:   timestamp >= validation_end
+    """
+    ts = pd.to_datetime(df[timestamp_column])
+    if not ts.is_monotonic_increasing:
+        df = df.sort_values(timestamp_column).reset_index(drop=True)
+        ts = pd.to_datetime(df[timestamp_column])
+
+    train_cut = pd.to_datetime(train_end)
+    val_cut = pd.to_datetime(validation_end)
+    if not train_cut < val_cut:
+        raise ValueError("train_end must be earlier than validation_end")
+
+    train = df.loc[ts < train_cut].reset_index(drop=True)
+    val = df.loc[(ts >= train_cut) & (ts < val_cut)].reset_index(drop=True)
+    test = df.loc[ts >= val_cut].reset_index(drop=True)
+
+    if len(train) == 0 or len(val) == 0 or len(test) == 0:
+        raise ValueError("timestamp split produced an empty train/val/test partition")
+
+    split_timestamps = {
+        "train_end": str(train[timestamp_column].iloc[-1]),
+        "validation_end": str(val[timestamp_column].iloc[-1]),
+        "test_start": str(test[timestamp_column].iloc[0]),
+        "cut_train_end": str(train_cut),
+        "cut_validation_end": str(val_cut),
+    }
+    return {"train": train, "validation": val, "test": test, "split_timestamps": split_timestamps}    
+
 
 class TrainOnlyScaler:
     """A simple wrapper around sklearn scalers that enforces train-only fitting.
@@ -229,6 +268,7 @@ __all__ = [
     "validate_dataframe",
     "ValidationReport",
     "chronological_split",
+    "timestamp_split",
     "TrainOnlyScaler",
     "save_preprocessing_summary",
 ]

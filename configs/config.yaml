@@ -10,10 +10,9 @@ data:
   # feature_columns: null  # finalize after modeling phase decisions
 
 split:
-  # train_ratio: null
-  # validation_ratio: null
-  # test_ratio: null
-  # strategy: null  # e.g. chronological
+  strategy: timestamp
+  train_end: "2020-06-05"
+  validation_end: "2020-07-15"
 
 preprocessing:
   # resampling_rule: null
@@ -28,13 +27,19 @@ isolation_forest:
   # random_state: null
 
 lstm:
-  # sequence_length: null
-  # hidden_size: null
-  # num_layers: null
-  # dropout: null
-  # learning_rate: null
-  # batch_size: null
-  # epochs: null
+  sequence_length: 60
+  window_size: 60
+  stride: 1
+  hidden_size: 64
+  latent_size: 16
+  num_layers: 1
+  dropout: 0.0
+  learning_rate: 0.001
+  batch_size: 64
+  epochs: 100
+  patience: 8
+  save_all_checkpoints: false
+  num_workers: 0
 
 threshold:
   # method: null  # e.g. percentile, mad, validation-based

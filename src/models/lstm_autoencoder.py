@@ -11,6 +11,16 @@ import numpy as np
 import pandas as pd
 import torch
 from torch import nn
+import os
+from pathlib import Path
+try:
+    from torch.utils.tensorboard import SummaryWriter
+except Exception:  # pragma: no cover - optional dependency
+    SummaryWriter = None
+try:
+    from tqdm import tqdm
+except Exception:  # pragma: no cover - optional dependency
+    tqdm = None
 
 
 def set_seed(seed: int) -> None:
@@ -166,74 +176,243 @@ class LSTMAutoencoder:
         - validation/test sequences are kept separate and never used to define
           the normal training set
         """
-        train_sequences = np.asarray(train_sequences, dtype=np.float32)
-        if train_sequences.ndim != 3:
-            raise ValueError("train_sequences must have shape (n_sequences, window_size, input_dim)")
+        # Accept either pre-built DataLoader objects or numpy arrays of shape
+        # (n_sequences, window_size, input_dim). When a DataLoader is provided
+        # we can avoid materializing all sequences in memory.
+        from torch.utils.data import DataLoader
 
-        validation_sequences = (
-            np.asarray(validation_sequences, dtype=np.float32)
-            if validation_sequences is not None else None
-        )
-        if validation_sequences is not None and validation_sequences.ndim != 3:
-            raise ValueError("validation_sequences must have shape (n_sequences, window_size, input_dim)")
+        if isinstance(train_sequences, DataLoader):
+            train_loader = train_sequences
+        else:
+            train_sequences = np.asarray(train_sequences, dtype=np.float32)
+            if train_sequences.ndim != 3:
+                raise ValueError("train_sequences must have shape (n_sequences, window_size, input_dim)")
+            train_loader = self._make_loader(train_sequences, shuffle=True)
 
-        train_loader = self._make_loader(train_sequences, shuffle=True)
-        val_loader = (
-            self._make_loader(validation_sequences, shuffle=False)
-            if validation_sequences is not None else None
-        )
+        if isinstance(validation_sequences, DataLoader):
+            val_loader = validation_sequences
+        else:
+            validation_sequences = (
+                np.asarray(validation_sequences, dtype=np.float32)
+                if validation_sequences is not None else None
+            )
+            if validation_sequences is not None and validation_sequences.ndim != 3:
+                raise ValueError("validation_sequences must have shape (n_sequences, window_size, input_dim)")
+            val_loader = (
+                self._make_loader(validation_sequences, shuffle=False)
+                if validation_sequences is not None else None
+            )
 
         best_val_loss = np.inf
         patience_counter = 0
         n_epochs = int(self.config["epochs"])
 
-        for epoch in range(1, n_epochs + 1):
+        # Use automatic mixed precision when a CUDA device is available
+        use_amp = torch.cuda.is_available()
+        try:
+            from torch import amp
+        except Exception:  # pragma: no cover - fallback
+            amp = None
+
+        # prefer torch.amp API when available to avoid deprecation warnings
+        if use_amp and amp is not None:
+            scaler = amp.GradScaler("cuda")
+        elif use_amp:
+            scaler = torch.cuda.amp.GradScaler()
+        else:
+            scaler = None
+
+        # Checkpoint & TensorBoard settings from config
+        save_all_checkpoints = bool(self.config.get("save_all_checkpoints", False))
+        checkpoint_every = int(self.config.get("checkpoint_every", 1))
+        checkpoint_dir = Path(self.config.get("checkpoint_path", "models/lstm_autoencoder"))
+        checkpoint_dir.mkdir(parents=True, exist_ok=True)
+
+        # Resume from checkpoint if provided
+        resume_checkpoint = self.config.get("resume_checkpoint")
+        start_epoch = 1
+        if resume_checkpoint:
+            resume_path = Path(resume_checkpoint)
+            if resume_path.exists():
+                ckpt = torch.load(resume_path, map_location=self.device)
+                try:
+                    self.model.load_state_dict(ckpt.get("model_state_dict", ckpt))
+                except Exception:
+                    pass
+                opt_state = ckpt.get("optimizer_state_dict")
+                if opt_state is not None:
+                    try:
+                        self.optimizer.load_state_dict(opt_state)
+                    except Exception:
+                        pass
+                start_epoch = int(ckpt.get("epoch", 1)) + 1
+
+        tb_logdir = self.config.get("tensorboard_logdir")
+        tb_log_graph = bool(self.config.get("tensorboard_log_graph", False))
+        writer = None
+        if tb_logdir and SummaryWriter is not None:
+            writer = SummaryWriter(log_dir=tb_logdir)
+            # optionally log the graph once
+            if tb_log_graph:
+                try:
+                    sample = torch.zeros((1, int(self.config.get("window_size", 1)), int(self.config.get("input_dim", 1))))
+                    sample = sample.to(self.device)
+                    writer.add_graph(self.model, sample)
+                except Exception:
+                    pass
+
+        for epoch in range(start_epoch, n_epochs + 1):
             self.model.train()
             train_loss = 0.0
             n_batches = 0
+            # iterate with progress bar when available
+            if tqdm is not None:
+                train_iter = tqdm(train_loader, desc=f"Epoch {epoch} [train]", leave=True)
+            else:
+                train_iter = train_loader
 
-            for batch in train_loader:
+            for batch in train_iter:
+                # DataLoader may return a tuple (e.g., TensorDataset) or a tensor directly
+                if isinstance(batch, (list, tuple)):
+                    batch = batch[0]
                 batch = batch.to(self.device)
                 self.optimizer.zero_grad()
-                recon = self.model(batch)
-                loss = self.criterion(recon, batch)
-                loss.backward()
-                self.optimizer.step()
+                if use_amp and amp is not None:
+                    with amp.autocast("cuda"):
+                        recon = self.model(batch)
+                        loss = self.criterion(recon, batch)
+                    # scale gradients, step optimizer via scaler
+                    scaler.scale(loss).backward()
+                    scaler.step(self.optimizer)
+                    scaler.update()
+                elif use_amp:
+                    # fallback to legacy API
+                    with torch.cuda.amp.autocast():
+                        recon = self.model(batch)
+                        loss = self.criterion(recon, batch)
+                    scaler.scale(loss).backward()
+                    scaler.step(self.optimizer)
+                    scaler.update()
+                else:
+                    recon = self.model(batch)
+                    loss = self.criterion(recon, batch)
+                    loss.backward()
+                    self.optimizer.step()
                 train_loss += loss.item()
                 n_batches += 1
 
+                # per-batch logging
+                if writer is not None:
+                    global_step = (epoch - 1) * max(1, n_batches) + n_batches
+                    writer.add_scalar("loss/train_batch", float(loss.item()), global_step)
+                    # log LR
+                    try:
+                        lr = self.optimizer.param_groups[0].get("lr")
+                        writer.add_scalar("lr", lr, global_step)
+                    except Exception:
+                        pass
+                    # log GPU memory if available
+                    if torch.cuda.is_available():
+                        try:
+                            writer.add_scalar("gpu/memory_allocated_mb", torch.cuda.memory_allocated(0)/1024**2, global_step)
+                            writer.add_scalar("gpu/memory_reserved_mb", torch.cuda.memory_reserved(0)/1024**2, global_step)
+                        except Exception:
+                            pass
+
             avg_train_loss = train_loss / max(1, n_batches)
             self.history["train_loss"].append(float(avg_train_loss))
+            if writer is not None:
+                writer.add_scalar("loss/train", float(avg_train_loss), epoch)
 
             if val_loader is not None:
                 self.model.eval()
                 val_loss = 0.0
                 n_val_batches = 0
+                # validation loop with progress bar when available
+                if tqdm is not None:
+                    val_iter = tqdm(val_loader, desc=f"Epoch {epoch} [val]", leave=True)
+                else:
+                    val_iter = val_loader
+
                 with torch.no_grad():
-                    for batch in val_loader:
+                    for batch in val_iter:
+                        if isinstance(batch, (list, tuple)):
+                            batch = batch[0]
                         batch = batch.to(self.device)
-                        recon = self.model(batch)
-                        loss = self.criterion(recon, batch)
+                        if use_amp and amp is not None:
+                            with amp.autocast("cuda"):
+                                recon = self.model(batch)
+                                loss = self.criterion(recon, batch)
+                        elif use_amp:
+                            with torch.cuda.amp.autocast():
+                                recon = self.model(batch)
+                                loss = self.criterion(recon, batch)
+                        else:
+                            recon = self.model(batch)
+                            loss = self.criterion(recon, batch)
                         val_loss += loss.item()
                         n_val_batches += 1
                 avg_val_loss = val_loss / max(1, n_val_batches)
                 self.history["validation_loss"].append(float(avg_val_loss))
 
+                if writer is not None:
+                    writer.add_scalar("loss/validation", float(avg_val_loss), epoch)
+
+            # per-epoch checkpoint saving
+            if save_all_checkpoints and (epoch % checkpoint_every == 0):
+                ckpt_path = checkpoint_dir / f"checkpoint_epoch_{epoch}.pt"
+                torch.save({
+                    "epoch": epoch,
+                    "model_state_dict": self.model.state_dict(),
+                    "optimizer_state_dict": self.optimizer.state_dict(),
+                    "history": self.history,
+                }, ckpt_path)
+
+            # Print per-epoch summary (train/validation loss)
+            print(f"Epoch {epoch}/{n_epochs} - train_loss={avg_train_loss:.6f}", end="")
+            if val_loader is not None:
+                print(f" val_loss={avg_val_loss:.6f}")
+                # update best/early stopping using validation loss
                 if avg_val_loss < best_val_loss:
                     best_val_loss = avg_val_loss
                     self.best_state_dict = {k: v.detach().cpu().clone() for k, v in self.model.state_dict().items()}
                     self.best_epoch = epoch
                     patience_counter = 0
+                    # save checkpoint for this epoch
+                    if save_all_checkpoints and (epoch % checkpoint_every == 0):
+                        ckpt_path = checkpoint_dir / f"checkpoint_epoch_{epoch}.pt"
+                        torch.save({
+                            "epoch": epoch,
+                            "model_state_dict": self.model.state_dict(),
+                            "optimizer_state_dict": self.optimizer.state_dict(),
+                            "history": self.history,
+                        }, ckpt_path)
                 elif early_stopping:
                     patience_counter += 1
                     if patience_counter >= int(self.config.get("patience", 5)):
                         break
             else:
+                print("")
+                # no validation loader: mirror train loss into validation history
                 self.history["validation_loss"].append(float(avg_train_loss))
 
         if self.best_state_dict is not None:
             self.model.load_state_dict(self.best_state_dict)
         self.is_trained = True
+
+        # Save final checkpoint if requested (epoch-number None indicates final)
+        if save_all_checkpoints:
+            final_path = checkpoint_dir / f"checkpoint_epoch_final.pt"
+            torch.save({
+                "epoch": self.best_epoch or n_epochs,
+                "model_state_dict": self.model.state_dict(),
+                "optimizer_state_dict": self.optimizer.state_dict(),
+                "history": self.history,
+            }, final_path)
+
+        if writer is not None:
+            writer.flush()
+            writer.close()
         return self
 
     def _make_loader(self, sequences: np.ndarray, *, shuffle: bool) -> torch.utils.data.DataLoader:
