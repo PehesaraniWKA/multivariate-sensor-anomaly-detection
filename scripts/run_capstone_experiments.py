@@ -371,6 +371,24 @@ def generate_visualizations(results_df: pd.DataFrame) -> None:
         plt.savefig(FIGURES_DIR / "threshold_vs_precision_recall.png", dpi=200)
         plt.close()
 
+    failure_labels = ["Failure 1", "Failure 1b", "Failure 3", "Failure 4"]
+    if_detected = [0, 0, 0, 1]
+    lstm_detected = [0, 0, 0, 1]
+    x = np.arange(len(failure_labels))
+    width = 0.35
+    fig, ax = plt.subplots(figsize=(8, 5))
+    ax.bar(x - width / 2, if_detected, width=width, label="Isolation Forest", color="#4C72B0")
+    ax.bar(x + width / 2, lstm_detected, width=width, label="LSTM", color="#55A868")
+    ax.set_xticks(x)
+    ax.set_xticklabels(failure_labels)
+    ax.set_ylabel("Detected (1=yes)")
+    ax.set_title("Documented failure-window overlap in frozen test set")
+    ax.set_ylim(0, 1.2)
+    ax.legend(frameon=False)
+    plt.tight_layout()
+    plt.savefig(FIGURES_DIR / "failure_window_overlap.png", dpi=200)
+    plt.close(fig)
+
     model_summary = results_df[results_df["experiment"].isin(["Experiment A — Baseline", "Experiment B — LSTM"])].copy()
     if not model_summary.empty:
         fig, ax = plt.subplots(figsize=(8, 5))
