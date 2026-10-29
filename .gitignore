@@ -242,6 +242,8 @@ results/metrics/*
 !results/metrics/dataset_summary.txt
 results/predictions/*
 !results/predictions/.gitkeep
+results/tensorboard/
+*.tfevents*
 
 # Large data files
 *.csv
