@@ -11,7 +11,7 @@ from data.preprocessing import (
 
 def make_sample_df():
     # create simple chronological data with a timestamp and two features
-    rng = pd.date_range("2020-01-01", periods=10, freq="H")
+    rng = pd.date_range("2020-01-01", periods=10, freq="h")
     df = pd.DataFrame({
         "timestamp": rng,
         "sensor_a": np.arange(10).astype(float),

@@ -21,16 +21,26 @@ import pandas as pd
 import torch
 
 
-def _as_timedelta(value: str | int | float | pd.Timedelta | None, *, default: pd.Timedelta) -> pd.Timedelta:
+
+def _as_timedelta(
+    value: str | int | float | pd.Timedelta | None,
+    *,
+    default: pd.Timedelta
+) -> pd.Timedelta:
     if value is None:
         return default
+
     if isinstance(value, pd.Timedelta):
         return value
+
     if isinstance(value, (int, float, np.integer, np.floating)):
-        return pd.to_timedelta(float(value), unit="s")
+        return pd.Timedelta(seconds=float(value))
+
     if isinstance(value, str):
         return pd.to_timedelta(value)
+
     raise TypeError(f"Unsupported time-like value: {value!r}")
+
 
 
 def _normalise_failure_windows(
