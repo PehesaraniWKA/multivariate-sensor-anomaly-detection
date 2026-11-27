@@ -221,6 +221,91 @@ def timestamp_split(
     return {"train": train, "validation": val, "test": test, "split_timestamps": split_timestamps}    
 
 
+def prepare_time_series_split(
+    df: pd.DataFrame,
+    *,
+    timestamp_column: str = "timestamp",
+    continuous_columns: Sequence[str],
+    state_columns: Sequence[str],
+    max_gap_seconds: float | None = 60.0,
+    resampling_rule: str | None = "10s",
+    missing_value_strategy: str = "interpolate",
+) -> pd.DataFrame:
+    """Resample and fill each continuous recording segment independently.
+
+    Continuous sensors are averaged into resampling bins and interpolated only
+    within a segment. State features use the last observed value per bin and
+    forward-fill within that segment. No values are synthesized across gaps
+    larger than ``max_gap_seconds``.
+    """
+    if timestamp_column not in df.columns:
+        raise ValueError(f"Missing timestamp column: {timestamp_column}")
+    if max_gap_seconds is not None and max_gap_seconds <= 0:
+        raise ValueError("max_gap_seconds must be positive or None")
+    if missing_value_strategy not in {"error", "interpolate"}:
+        raise ValueError("missing_value_strategy must be 'error' or 'interpolate'")
+    if max_gap_seconds is None and (
+        resampling_rule or missing_value_strategy == "interpolate"
+    ):
+        raise ValueError(
+            "max_gap_seconds must be set when resampling or interpolation is enabled"
+        )
+
+    result = df.copy()
+    result[timestamp_column] = pd.to_datetime(result[timestamp_column], errors="raise")
+    result = result.sort_values(timestamp_column).reset_index(drop=True)
+    if result[timestamp_column].isna().any():
+        raise ValueError("Timestamp column contains missing values")
+
+    continuous = [col for col in continuous_columns if col in result.columns]
+    states = [col for col in state_columns if col in result.columns]
+    known_features = set(continuous) | set(states) | {timestamp_column}
+    other_columns = [col for col in result.columns if col not in known_features]
+
+    timestamps = result[timestamp_column]
+    if max_gap_seconds is None:
+        segment_ids = np.zeros(len(result), dtype=int)
+    else:
+        gap_seconds = timestamps.diff().dt.total_seconds()
+        segment_ids = gap_seconds.gt(max_gap_seconds).cumsum().to_numpy()
+
+    prepared_segments: list[pd.DataFrame] = []
+    for _, segment in result.groupby(segment_ids, sort=False):
+        indexed = segment.set_index(timestamp_column)
+        if resampling_rule:
+            resampled_parts: list[pd.DataFrame] = []
+            if continuous:
+                resampled_parts.append(indexed[continuous].resample(resampling_rule, origin="start").mean())
+            if states:
+                resampled_parts.append(indexed[states].resample(resampling_rule, origin="start").last())
+            if other_columns:
+                resampled_parts.append(indexed[other_columns].resample(resampling_rule, origin="start").last())
+            indexed = pd.concat(resampled_parts, axis=1).sort_index()
+
+        if missing_value_strategy == "interpolate":
+            if continuous:
+                indexed.loc[:, continuous] = indexed[continuous].interpolate(
+                    method="time",
+                    limit_area="inside",
+                )
+            fill_columns = states + other_columns
+            if fill_columns:
+                indexed.loc[:, fill_columns] = indexed[fill_columns].ffill()
+
+        if indexed.isna().any().any():
+            missing = indexed.isna().sum()
+            missing = {col: int(count) for col, count in missing.items() if count > 0}
+            raise ValueError(
+                "Missing values remain after applying missing_value_strategy "
+                f"{missing_value_strategy!r}: {missing}"
+            )
+        prepared_segments.append(indexed.rename_axis(timestamp_column).reset_index())
+
+    if not prepared_segments:
+        return result
+    return pd.concat(prepared_segments, ignore_index=True)
+
+
 class TrainOnlyScaler:
     """A simple wrapper around sklearn scalers that enforces train-only fitting.
 
@@ -254,6 +339,66 @@ class TrainOnlyScaler:
         self.fit(X)
         return self.transform(X)
 
+    def get_feature_parameters(
+        self,
+        feature_names: Sequence[str],
+    ) -> Dict[str, Dict[str, float]]:
+        """Return fitted means and scales keyed by feature name."""
+        if not self.fitted:
+            raise RuntimeError("Scaler must be fitted before requesting its parameters")
+        if len(feature_names) != len(self._scaler.mean_):
+            raise ValueError("feature_names must match the fitted scaler feature count")
+        return {
+            feature: {
+                "mean": float(mean),
+                "scale": float(scale),
+            }
+            for feature, mean, scale in zip(
+                feature_names,
+                self._scaler.mean_,
+                self._scaler.scale_,
+            )
+        }
+
+
+def scale_splits(
+    splits: Dict[str, pd.DataFrame],
+    *,
+    scaling_method: str,
+    numeric_columns: Sequence[str],
+    continuous_columns: Sequence[str],
+    scaler_fit_df: pd.DataFrame,
+) -> Tuple[Dict[str, pd.DataFrame], Dict[str, Dict[str, float]]]:
+    """Scale selected features from train statistics and preserve other columns."""
+    if scaling_method == "standard":
+        scaling_columns = list(numeric_columns)
+    elif scaling_method == "continuous_only":
+        scaling_columns = list(continuous_columns)
+    elif scaling_method == "none":
+        scaling_columns = []
+    else:
+        raise ValueError(
+            "scaling_method must be 'standard', 'continuous_only', or 'none'"
+        )
+
+    if scaling_method != "none" and not scaling_columns:
+        raise ValueError(f"No features are available for {scaling_method!r} scaling")
+
+    scaler_parameters: Dict[str, Dict[str, float]] = {}
+    scaler = None
+    if scaling_columns:
+        scaler = TrainOnlyScaler(method="standard")
+        scaler.fit(scaler_fit_df[scaling_columns])
+        scaler_parameters = scaler.get_feature_parameters(scaling_columns)
+
+    processed_splits: Dict[str, pd.DataFrame] = {}
+    for name, split in splits.items():
+        part = split.copy()
+        if scaler is not None:
+            part.loc[:, scaling_columns] = scaler.transform(part[scaling_columns])
+        processed_splits[name] = part
+    return processed_splits, scaler_parameters
+
 
 def save_preprocessing_summary(summary: Dict[str, Any], metrics_dir: str | Path) -> Path:
     metrics_dir = Path(metrics_dir)
@@ -269,7 +414,9 @@ __all__ = [
     "ValidationReport",
     "chronological_split",
     "timestamp_split",
+    "prepare_time_series_split",
     "TrainOnlyScaler",
+    "scale_splits",
     "save_preprocessing_summary",
 ]
 

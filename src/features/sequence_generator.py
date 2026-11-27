@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any
-
 import numpy as np
 import pandas as pd
 
 from data.understanding import DOCUMENTED_FAILURE_REPORTS
-from data.window_dataset import filter_failure_windows
+from data.window_dataset import valid_window_start_indices
 
 
 def compute_default_window_size(sampling_interval_seconds: float | int | None = None) -> int:
@@ -35,6 +32,7 @@ def generate_sequences(
     stride: int = 1,
     include_target: bool = False,
     failure_windows: list[dict[str, str]] | None = None,
+    max_gap_seconds: float | None = None,
 ) -> np.ndarray:
     """Generate a 3D numpy array of shape (n_sequences, window_size, n_features).
 
@@ -56,23 +54,14 @@ def generate_sequences(
     if failure_windows is None:
         failure_windows = []
 
-    timestamps = pd.to_datetime(df[timestamp_column], errors="coerce")
-    valid_starts: list[int] = []
-    for start in range(0, max(0, len(df) - window_size + 1), stride):
-        window_ts = timestamps.iloc[start : start + window_size]
-        if window_ts.empty:
-            continue
-        overlaps = False
-        for report in failure_windows:
-            start_ts = pd.to_datetime(report.get("start"))
-            end_ts = pd.to_datetime(report.get("end"))
-            if pd.isna(start_ts) or pd.isna(end_ts):
-                continue
-            if (window_ts.iloc[0] <= end_ts) and (window_ts.iloc[-1] >= start_ts):
-                overlaps = True
-                break
-        if not overlaps:
-            valid_starts.append(start)
+    valid_starts = valid_window_start_indices(
+        df,
+        timestamp_column=timestamp_column,
+        window_size=window_size,
+        stride=stride,
+        max_gap_seconds=max_gap_seconds,
+        failure_windows=failure_windows,
+    )
 
     if not valid_starts:
         return np.empty((0, window_size, len(feature_columns)), dtype=np.float32)
@@ -93,6 +82,7 @@ def generate_split_sequences(
     timestamp_column: str = "timestamp",
     window_size: int = 60,
     stride: int = 1,
+    max_gap_seconds: float | None = None,
 ) -> dict[str, np.ndarray]:
     """Generate sequences for train/validation/test separately and without leakage."""
     return {
@@ -103,6 +93,7 @@ def generate_split_sequences(
             window_size=window_size,
             stride=stride,
             failure_windows=DOCUMENTED_FAILURE_REPORTS,
+            max_gap_seconds=max_gap_seconds,
         ),
         "validation": generate_sequences(
             validation_df,
@@ -111,6 +102,7 @@ def generate_split_sequences(
             window_size=window_size,
             stride=stride,
             failure_windows=None,
+            max_gap_seconds=max_gap_seconds,
         ),
         "test": generate_sequences(
             test_df,
@@ -119,6 +111,7 @@ def generate_split_sequences(
             window_size=window_size,
             stride=stride,
             failure_windows=None,
+            max_gap_seconds=max_gap_seconds,
         ),
     }
 

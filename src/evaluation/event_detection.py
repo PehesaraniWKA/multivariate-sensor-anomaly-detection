@@ -297,6 +297,47 @@ def match_events_to_failures(
     return out
 
 
+def failure_window_detection_flags(
+    timestamps: Sequence[Any] | pd.Series | pd.DatetimeIndex,
+    predictions: Sequence[int | bool] | np.ndarray,
+    scores: Sequence[float] | np.ndarray,
+    failure_windows: Iterable[dict[str, Any]],
+) -> dict[str, bool | None]:
+    """Return event-overlap flags for failure windows represented by timestamps."""
+    ts = pd.to_datetime(pd.Series(timestamps), errors="raise")
+    if ts.empty:
+        return {
+            f"failure_{window.get('id', index + 1)}_detected": None
+            for index, window in enumerate(failure_windows)
+        }
+
+    events = detect_anomaly_events(
+        ts,
+        predictions=predictions,
+        anomaly_scores=scores,
+        max_gap="60s",
+        min_duration="0s",
+        min_anomaly_count=1,
+        model="evaluation",
+    )
+    matched = match_events_to_failures(events, failure_windows, match_rule="overlap")
+    detected_ids = set(
+        matched.loc[matched["detected"], "matched_failure_id"].astype(int).tolist()
+    )
+    range_start = ts.min()
+    range_end = ts.max()
+    flags: dict[str, bool | None] = {}
+    for index, window in enumerate(failure_windows):
+        start = pd.Timestamp(window["start"])
+        end = pd.Timestamp(window["end"])
+        window_id = window.get("id", index + 1)
+        in_range = start <= range_end and end >= range_start
+        flags[f"failure_{window_id}_detected"] = (
+            index in detected_ids if in_range else None
+        )
+    return flags
+
+
 def save_event_table(
     events: pd.DataFrame,
     *,
@@ -437,6 +478,7 @@ __all__ = [
     "detect_anomaly_events",
     "group_anomaly_events",
     "match_events_to_failures",
+    "failure_window_detection_flags",
     "compute_lstm_sensor_contributions",
     "isolation_forest_event_limitations",
     "save_event_table",

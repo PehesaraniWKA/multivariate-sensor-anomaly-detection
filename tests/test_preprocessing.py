@@ -1,11 +1,14 @@
 import pandas as pd
 import numpy as np
 from pathlib import Path
+import pytest
 
 from data.preprocessing import (
     validate_dataframe,
     chronological_split,
+    prepare_time_series_split,
     TrainOnlyScaler,
+    scale_splits,
 )
 
 
@@ -60,3 +63,72 @@ def test_train_only_scaler_fit_transform():
     X_val = scaler.transform(splits["validation"][features])
     assert X_train.shape[1] == len(features)
     assert X_val.shape[1] == len(features)
+
+
+def test_continuous_only_scaling_preserves_binary_state_features():
+    train = pd.DataFrame({
+        "continuous": [1.0, 3.0],
+        "state": [0.0, 1.0],
+    })
+    validation = pd.DataFrame({
+        "continuous": [5.0, 7.0],
+        "state": [1.0, 0.0],
+    })
+
+    splits, parameters = scale_splits(
+        {"train": train, "validation": validation},
+        scaling_method="continuous_only",
+        numeric_columns=["continuous", "state"],
+        continuous_columns=["continuous"],
+        scaler_fit_df=train,
+    )
+
+    pd.testing.assert_series_equal(splits["validation"]["state"], validation["state"])
+    assert splits["validation"]["continuous"].tolist() == [3.0, 5.0]
+    assert parameters == {"continuous": {"mean": 2.0, "scale": 1.0}}
+
+
+def test_prepare_time_series_resamples_without_crossing_large_gaps():
+    df = pd.DataFrame({
+        "timestamp": pd.to_datetime([
+            "2020-01-01 00:00:00",
+            "2020-01-01 00:00:20",
+            "2020-01-01 02:00:00",
+            "2020-01-01 02:00:20",
+        ]),
+        "continuous": [0.0, 2.0, 100.0, 102.0],
+        "state": [0, 1, 1, 0],
+    })
+
+    prepared = prepare_time_series_split(
+        df,
+        timestamp_column="timestamp",
+        continuous_columns=["continuous"],
+        state_columns=["state"],
+        max_gap_seconds=60,
+        resampling_rule="10s",
+        missing_value_strategy="interpolate",
+    )
+
+    assert len(prepared) == 6
+    assert prepared["timestamp"].diff().max().total_seconds() > 3600
+    assert prepared["continuous"].between(0.0, 2.0).sum() == 3
+    assert set(prepared["state"].unique()) == {0.0, 1.0}
+
+
+def test_prepare_time_series_requires_gap_threshold_when_filling():
+    df = pd.DataFrame({
+        "timestamp": pd.date_range("2020-01-01", periods=2, freq="10s"),
+        "sensor": [1.0, 2.0],
+    })
+
+    with pytest.raises(ValueError, match="max_gap_seconds must be set"):
+        prepare_time_series_split(
+            df,
+            timestamp_column="timestamp",
+            continuous_columns=["sensor"],
+            state_columns=[],
+            max_gap_seconds=None,
+            resampling_rule=None,
+            missing_value_strategy="interpolate",
+        )

@@ -58,6 +58,73 @@ def filter_failure_windows(
     return df.loc[valid].reset_index(drop=True)
 
 
+def valid_window_start_indices(
+    data: pd.DataFrame,
+    *,
+    timestamp_column: str = "timestamp",
+    window_size: int,
+    stride: int = 1,
+    max_gap_seconds: float | None = None,
+    failure_windows: Iterable[dict[str, str] | tuple[str, str]] | None = None,
+) -> list[int]:
+    """Return window starts that stay within contiguous, non-failure periods."""
+    if window_size <= 0:
+        raise ValueError("window_size must be positive")
+    if stride <= 0:
+        raise ValueError("stride must be positive")
+    if max_gap_seconds is not None and max_gap_seconds <= 0:
+        raise ValueError("max_gap_seconds must be positive or None")
+    if timestamp_column not in data.columns:
+        raise ValueError(f"Missing timestamp column: {timestamp_column}")
+
+    n_samples = len(data)
+    if n_samples < window_size:
+        return []
+
+    timestamps = pd.to_datetime(data[timestamp_column], errors="coerce")
+    invalid_timestamps = timestamps.isna().to_numpy()
+    invalid_timestamp_prefix = np.concatenate(
+        ([0], np.cumsum(invalid_timestamps, dtype=np.int64))
+    )
+
+    invalid_transition_prefix: np.ndarray | None = None
+    if max_gap_seconds is not None:
+        deltas = timestamps.diff().dt.total_seconds().to_numpy()
+        invalid_transitions = np.zeros(n_samples, dtype=bool)
+        invalid_transitions[1:] = (
+            ~np.isfinite(deltas[1:])
+            | (deltas[1:] <= 0)
+            | (deltas[1:] > max_gap_seconds)
+        )
+        invalid_transition_prefix = np.concatenate(
+            ([0], np.cumsum(invalid_transitions, dtype=np.int64))
+        )
+
+    normalized_failures = _normalise_failure_windows(failure_windows)
+    starts = np.arange(0, n_samples - window_size + 1, stride, dtype=np.int64)
+    ends = starts + window_size
+    valid = (
+        invalid_timestamp_prefix[ends] - invalid_timestamp_prefix[starts] == 0
+    )
+    if invalid_transition_prefix is not None:
+        valid &= (
+            invalid_transition_prefix[ends]
+            - invalid_transition_prefix[starts + 1]
+            == 0
+        )
+
+    timestamp_values = timestamps.to_numpy()
+    start_timestamps = timestamp_values[starts]
+    end_timestamps = timestamp_values[ends - 1]
+    for failure_start, failure_end in normalized_failures:
+        valid &= ~(
+            (start_timestamps <= failure_end)
+            & (end_timestamps >= failure_start)
+        )
+
+    return starts[valid].tolist()
+
+
 class WindowDataset(torch.utils.data.Dataset):
     """Torch Dataset that yields sliding windows from a 2D array or DataFrame.
 
@@ -74,6 +141,7 @@ class WindowDataset(torch.utils.data.Dataset):
         stride: int = 1,
         dtype=np.float32,
         failure_windows: Iterable[dict[str, str] | tuple[str, str]] | None = None,
+        max_gap_seconds: float | None = None,
     ) -> None:
         if window_size <= 0:
             raise ValueError("window_size must be positive")
@@ -99,26 +167,39 @@ class WindowDataset(torch.utils.data.Dataset):
         self.stride = int(stride)
         self.failure_windows = _normalise_failure_windows(failure_windows)
         self.timestamp_column = timestamp_column
+        self.max_gap_seconds = max_gap_seconds
         self.n_samples = self._array.shape[0]
         self._valid_start_indices = self._compute_valid_start_indices()
+        self.valid_start_indices = self._valid_start_indices
         self.n_windows = len(self._valid_start_indices)
 
     def _compute_valid_start_indices(self) -> list[int]:
-        if self.failure_windows and self._df is not None and self.timestamp_column in self._df.columns:
-            timestamps = pd.to_datetime(self._df[self.timestamp_column], errors="coerce")
-            valid_starts: list[int] = []
-            for start in range(0, max(0, self.n_samples - self.window_size + 1), self.stride):
-                window_ts = timestamps.iloc[start : start + self.window_size]
-                if window_ts.empty:
-                    continue
-                if any((window_ts.iloc[0] <= end) and (window_ts.iloc[-1] >= start_ts) for start_ts, end in self.failure_windows):
-                    continue
-                valid_starts.append(start)
-            return valid_starts
+        if self._df is not None and self.timestamp_column in self._df.columns:
+            return valid_window_start_indices(
+                self._df,
+                timestamp_column=self.timestamp_column,
+                window_size=self.window_size,
+                stride=self.stride,
+                max_gap_seconds=self.max_gap_seconds,
+                failure_windows=self.failure_windows,
+            )
         return list(range(0, max(0, self.n_samples - self.window_size + 1), self.stride))
 
     def __len__(self) -> int:
         return self.n_windows
+
+    def get_window_timestamps(self) -> pd.DataFrame:
+        """Return start and end timestamps aligned with each dataset item."""
+        if self._df is None or self.timestamp_column not in self._df.columns:
+            raise ValueError("Window timestamps require a DataFrame with a timestamp column.")
+
+        starts = np.asarray(self.valid_start_indices, dtype=np.int64)
+        ends = starts + self.window_size - 1
+        timestamps = pd.to_datetime(self._df[self.timestamp_column], errors="coerce")
+        return pd.DataFrame({
+            "window_start": timestamps.iloc[starts].reset_index(drop=True),
+            "window_end": timestamps.iloc[ends].reset_index(drop=True),
+        })
 
     def __getitem__(self, idx: int) -> torch.Tensor:
         if idx < 0:
@@ -131,4 +212,4 @@ class WindowDataset(torch.utils.data.Dataset):
         return torch.from_numpy(window.astype(np.float32))
 
 
-__all__ = ["WindowDataset", "filter_failure_windows"]
+__all__ = ["WindowDataset", "filter_failure_windows", "valid_window_start_indices"]

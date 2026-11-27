@@ -1,6 +1,4 @@
-# Placeholder configuration for the capstone project.
-# Values will be finalized in later phases. Do not hard-code
-# model hyperparameters in Python source yet.
+# Configuration for the MetroPT-3 preprocessing and modeling pipeline.
 
 data:
   raw_dir: data/raw
@@ -15,10 +13,11 @@ split:
   validation_end: "2020-07-15"
 
 preprocessing:
-  # resampling_rule: null
-  # missing_value_strategy: null
-  # scaling_method: null
-  # clip_outliers: null
+  resampling_rule: "10s"  # set to null to disable resampling
+  max_contiguous_gap_seconds: 60
+  missing_value_strategy: interpolate  # interpolate or error on remaining NaNs
+  scaling_method: standard  # standard or none
+  exclude_documented_failures_from_training: true
 
 isolation_forest:
   # n_estimators: null
@@ -52,5 +51,5 @@ anomaly_grouping:
   # warning_horizon: null
 
 reproducibility:
-  # seed: null
+  seed: 42
   # deterministic: null

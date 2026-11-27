@@ -34,12 +34,23 @@ Target methods include Isolation Forest and an LSTM autoencoder, with evaluation
 
 **Phase 3 — Validation and preprocessing**
 
-- Dataset validation, chronological train/validation/test split, train-only `StandardScaler`
+- Dataset validation and chronological train/validation/test split
+- Segment-aware 10-second resampling; long timestamp gaps are never interpolated across
+- Continuous sensors are time-interpolated within segments; state features use last-value resampling and forward-fill
+- Train-only `StandardScaler`, fitted on training rows outside documented failure windows
 - Implementation: `src/data/preprocessing.py`
 - CLI: `scripts/run_preprocessing.py`
 - Processed splits written to `data/processed/` (`train.csv`, `validation.csv`, `test.csv`)
 - Summary: `results/metrics/preprocessing_summary.json`
 - Tests: `tests/test_preprocessing.py`
+
+Documented failure rows remain in their chronological CSV split. They are excluded
+from scaler and Isolation Forest fitting when configured; LSTM windows also
+exclude them when the same setting is enabled. They are not moved between splits.
+With the current cutoffs, failures #1/#1b are in the training period, #3 is in
+validation, and #4 is in test; therefore only #4 is an independent test failure.
+LSTM windows are also prevented from crossing gaps larger than the configured
+`preprocessing.max_contiguous_gap_seconds`.
 
 **Phase 4 — Exploratory data analysis**
 
@@ -111,7 +122,8 @@ poetry run pytest
 # Phase 2 — inspect raw MetroPT-3 CSV
 poetry run python scripts/inspect_metropt3.py
 
-# Phase 3 — validate, chronologically split, scale (train-only), write processed CSVs
+# Phase 3 — validate, chronologically split, resample within continuous segments,
+#           scale from normal training rows, and write processed CSVs
 poetry run python scripts/run_preprocessing.py
 
 # Phase 4 — generate EDA figures and findings
@@ -121,15 +133,285 @@ poetry run python scripts/run_eda.py
 poetry run jupyter notebook notebooks/01_data_understanding.ipynb
 poetry run jupyter notebook notebooks/02_eda.ipynb
 
-# Train the LSTM on normal windows only (failure windows removed from train)
+# Train on normal training windows; use normal-only validation for early stopping.
+# Full validation scores, including documented failures, are saved with window timestamps.
 CUDA_VISIBLE_DEVICES=0 poetry run python scripts/train_lstm.py --stride 6
 
 # or run on CPU only
 CUDA_VISIBLE_DEVICES= poetry run python scripts/train_lstm.py --stride 6
 
-# Evaluate the best model on validation/test and freeze a threshold
-poetry run python scripts/evaluate_lstm.py --stride 6
+# Inspect validation score distributions, per-sensor errors, and top outside-failure windows
+poetry run python scripts/analyze_lstm_validation_scores.py
 
+# Controlled Experiment B — scale continuous sensors and preserve state features as 0/1.
+# The run name isolates processed data, scores, model, figures, and TensorBoard logs;
+# Experiment A's baseline artifacts remain in their original locations.
+poetry run python scripts/run_preprocessing.py --run-name mixed_scaling --scaling-method continuous_only
+poetry run python scripts/train_lstm.py --run-name mixed_scaling --stride 6
+poetry run python scripts/analyze_lstm_validation_scores.py --run-name mixed_scaling
+# Analyze the baseline first if its sensor-error summary is not already present.
+poetry run python scripts/compare_lstm_scaling_runs.py --run-name mixed_scaling
+# Creates matched score timelines/distributions, raw sensor-context plots and summaries,
+# and comparison CSVs. Recording gaps are shown as breaks; no threshold is selected.
+
+# Legacy evaluation: searches 200 thresholds between the full validation score
+# minimum/maximum and selects the one maximizing F1 against validation labels
+# (including documented failure #3). This is not normal-only calibration.
+poetry run python scripts/evaluate_lstm.py --stride 6
+poetry run python scripts/evaluate_lstm.py --run-name mixed_scaling --stride 6
+
+# Calibrate p95/p97/p99 on validation windows outside documented failures only;
+# evaluate those frozen thresholds on test and group alarms into events.
+poetry run python scripts/calibrate_lstm_thresholds.py --run-name mixed_scaling
+
+# Test fixed alarm policies: 1/2/3 alert windows, bridge 0/1 normal window,
+# and 0/5 minute notification cooldowns. Test labels are for reporting only.
+poetry run python scripts/evaluate_lstm_alarm_policies.py --run-name mixed_scaling
+
+# Fit and compare Isolation Forest on the same mixed-scaling data/windows,
+# with normal-only validation percentile calibration and report-only test metrics.
+poetry run python scripts/evaluate_isolation_forest.py --run-name mixed_scaling
+
+# Audit matched failures and the largest outside-report Isolation Forest bursts
+# against raw sensors, state signals, recording gaps, and one-feature perturbations.
+poetry run python scripts/audit_isolation_forest_events.py --run-name mixed_scaling
+
+# LSTM settings are read from configs/config.yaml. Score CSVs contain
+# window_start, window_end, and reconstruction_error columns.
+# The controlled scaling comparison does not select a threshold. Its outputs are
+# saved under results/metrics/mixed_scaling/.
+# Calibration writes lstm_threshold_calibration.csv and
+# lstm_test_events_by_threshold.csv under the run's metrics directory.
+# Test scores report performance only; they never select thresholds.
+# Event detection delay uses the first alert window's end time.
+# Alarm events break at gaps greater than stride x max_gap_seconds (360 seconds
+# for this run), and clear after bridge_normal_windows + 1 normal windows.
+# Cooldown suppresses repeat notifications without merging candidate events.
+# Policy results are in lstm_alarm_policy_comparison.csv,
+# lstm_validation_alarm_events.csv, and lstm_test_alarm_events.csv.
+# Point-wise alarm-active predictions begin only once the persistence requirement
+# is met; pre-trigger anomaly windows are not counted as already alarmed.
+# In event files, start_time is the first threshold hit in a candidate cluster;
+# first_alert_time is when persistence actually triggers the alarm.
+# At a split/gap boundary, an unconfirmed alarm remains active through the last
+# observed window and alarm_clear_observed is false.
+```
+
+### Mixed-scaling LSTM alarm-policy findings
+
+The frozen candidate uses the mixed-scaling run: 15 features (seven continuous
+features standardized on normal training rows; eight state features preserved),
+60-row windows with stride 6, and a 60-second maximum source-data gap. The
+LSTM configuration is hidden size 64, latent size 16, one layer, dropout 0,
+batch size 64, learning rate 0.001, and seed 42. Training stopped at epoch 17;
+the best checkpoint was epoch 9 (validation loss 0.034456).
+
+Thresholds 0.186836, 0.195787, and 0.235773 are the 95th, 97th, and 99th
+percentiles of normal-only validation scores. The alarm-policy run evaluated
+all 36 combinations of those thresholds, persistence (1/2/3 anomalous windows),
+normal-window bridging (0/1), and notification cooldown (0/5 minutes).
+
+Across the grid, validation normal-period false alarm events ranged from 1.29
+to 16.13 per 24 hours; the held-out test period ranged from 5.78 to 13.57 per
+24 hours. Every configuration generated at least one event overlapping the
+single documented failure in each evaluated period, but this does not imply
+continuous failure coverage: validation point recall was only about 0.39% to
+0.67%. The p99 / three-hit / one-normal-window-bridge setting had 0.46%
+validation recall; its 60.3% recall and 5.78 false alarm events per 24 hours
+are **test** results. This is an illustrative operating point, not a selected
+deployment policy. Test results are reported only and were not used to select
+a threshold or policy.
+
+The provisional maximum is five false-alarm events per 24 hours, applied to
+validation only. Among policies within that budget that detected validation
+failure #3, the p99 threshold (0.235773), one-hit persistence, one-window
+bridging, and no cooldown had the highest validation point recall: 0.67%, with
+1.96 normal-period false alarm events per 24 hours, 100% event recall for #3,
+and a first alert 4.13 minutes before onset. This is a provisional selection
+under the explicit objective of maximizing validation point recall subject to
+the budget, not a deployment-ready policy.
+
+Held-out test results are report-only: this setting produced 9.38 false alarm
+events per 24 hours, 65.9% point recall, and detected failure #4 about 4.08
+minutes before onset. Its test false-alarm rate exceeds the provisional budget,
+so generalization is not established; do not retune against this test result.
+There is only one documented failure in each evaluated period. `alarm_clear_observed`
+is false when a split or recording gap ends before clear confirmation; the
+alarm remains active through the last observed window and its true clear time
+is unknown.
+
+### Alarm timestamp audit
+
+The event files distinguish candidate support from an actual notification:
+`start_time` is the first threshold hit, while `first_alert_time` is when the
+third hit satisfies persistence. For validation failure #3 (onset June 5 at
+10:00), p95/p97/p99 with three hits and one-window bridging first notified at
+09:54:52, 09:56:52, and 09:57:52 respectively. Their alarm-clear times were all
+10:00:52, so the alerts remained active just after onset.
+
+Bridging did not make the p97 alert trigger earlier. With bridging disabled, the
+candidate support and notification times were still 09:45:02 and 09:56:52, but
+the alert cleared at 09:59:52, eight seconds before failure onset. Allowing one
+normal window moved its clear time to 10:00:52, which made it overlap the
+failure. Thus the apparent early-detection improvement is sustained alarm
+duration, not earlier anomaly evidence or a faster trigger.
+
+Each percentile also generated a separate notification on June 6 around 19:54
+while failure #3 was still documented, so this one failure maps to multiple
+alarms.
+
+For test failure #4 (onset July 15 at 14:30), p95/p97 notified at 14:26:55 and
+p99 at 14:27:55. The 5-minute cooldown did not prevent repeated notifications
+during this one documented failure: the three-hit/one-bridge policies produced
+three matched alarm events at p95/p97 and six at p99. Those are repeated alerts
+within one failure, not separate failure detections.
+
+The July 8 validation burst is outside documented failure periods. At p95/p97,
+the largest candidate alarm ran from support at 17:34:31 to clear at 19:23:21;
+p99 split it into two alerts, clearing at 18:20:21 and 19:23:21. Further alerts
+occurred around 21:00–21:47 and 22:15–22:30. Other concentrated false-alarm
+days included June 23–24 in validation (74/69 events at p95, 44/40 at p97) and
+August 21 in test (16/15/14 events at p95/p97/p99).
+
+The evaluator now saves both split timelines. Regression tests also verify
+that persistence cannot accumulate across a recording gap, bridging is bounded
+by its configured normal-window limit, and cooldown may suppress a separate
+failure notification. A five-minute cooldown is therefore a suppression rule,
+not event merging or protection against alarm fragmentation.
+
+### Isolation Forest baseline and comparison
+
+Run `poetry run python scripts/evaluate_isolation_forest.py --run-name
+mixed_scaling` to fit Isolation Forest on the same 15 mixed-scaled features and
+chronological splits. The fit excluded 10,940 documented-failure rows, leaving
+873,459 normal training rows. Row-level anomaly scores were averaged over the
+same 60-row windows (stride 6) used by the LSTM, and window timestamps were
+checked for exact alignment. The p95/p97/p99 thresholds were calibrated from
+failure-free validation windows only. The validation-only policy rule was to
+maximize point recall while keeping false alarms at or below five events per
+24 hours and detecting validation failure #3.
+
+That rule selected p99 (threshold 0.603086), one-hit persistence, one-window
+bridging, and a five-minute cooldown for Isolation Forest. On validation it
+had 1.00 point recall and 3.19 false alarm events per 24 hours; event recall
+was 1.00, but event F1 was only 0.059 because many separate alarms were false.
+The LSTM provisional policy remains p99, one hit, one-window bridging, and no
+cooldown; its validation point recall is 0.67% (not 60%). The `1.00` validation
+recall belongs to Isolation Forest, not to an LSTM five-minute-cooldown run.
+
+Those independently selected policies use different cooldowns (LSTM 0 minutes,
+Isolation Forest 5 minutes), so they are not a controlled policy comparison.
+Both models use the same window-level label definition, shared alarm evaluator,
+and aligned validation/test window timestamps. For a direct comparison, the
+following table fixes both to p99, one-hit persistence, one-window bridging,
+and five-minute cooldown. Each model's score threshold is its own p99 of
+failure-free validation scores; test results remain report-only.
+
+| Model / split | Cooldown | False alarms/day | Point precision | Point recall | Point F1 | Event recall | Event F1 | Failure # delay |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| LSTM validation | 5 min | 1.96 | 0.033 | 0.0067 | 0.011 | 1.00 | 0.092 | -4.13 min |
+| Isolation Forest validation | 5 min | 3.19 | 0.810 | 1.00 | 0.895 | 1.00 | 0.059 | -2.13 min |
+| LSTM test (report only) | 5 min | 9.01 | 0.069 | 0.659 | 0.124 | 1.00 | 0.033 | -4.08 min |
+| Isolation Forest test (report only) | 5 min | 0.45 | 0.255 | 0.697 | 0.373 | 1.00 | 0.250 | +5.92 min |
+
+With the matched five-minute cooldown, LSTM validation recall is still 0.67%;
+cooldown does not change it because the matching policy's validation failure
+alarm is not suppressed. The two models therefore use comparable definitions
+and timestamps, and their large validation-recall difference is present in
+the saved policy grid rather than caused by comparing different cooldowns.
+
+The test period contains only one documented failure. Isolation Forest met the
+validation budget, but its test detection was later than the failure onset;
+the test results do not alter its selected policy. The comparison and full
+policy grids are saved as `lstm_isolation_forest_comparison.csv` and
+`lstm_isolation_forest_matched_policy_comparison.csv` and
+`isolation_forest_alarm_policy_comparison.csv` under
+`results/metrics/mixed_scaling/`. Isolation Forest fit and scoring wall times
+are recorded in `models/isolation_forest_mixed_scaling/experiment_metadata.json`;
+they are hardware-specific and not directly comparable to an LSTM timing
+benchmark.
+
+### Isolation Forest event and sensor audit
+
+Reproduce the event audit with:
+
+```bash
+poetry run python scripts/audit_isolation_forest_events.py --run-name mixed_scaling
+```
+
+It audits every selected alarm matched to a documented failure and the outside-
+report events ranked by anomalous-window count or peak score. For each event, it
+maps overlapping score windows to unique raw sensor rows, compares raw sensor
+profiles with normal training data, measures state occupancy and transitions,
+checks sampling continuity, and makes a one-feature-at-a-time score perturbation.
+The perturbation replaces a continuous feature with its normal-training median
+or a state feature with its normal-training mode in model-input space. A score
+reduction is model sensitivity to that replacement, not a causal attribution;
+the replacement may also create a sensor combination that never occurred.
+
+Outputs are written under `results/metrics/mixed_scaling/` as validation/test
+event audits and sensor profiles, and under
+`results/figures/isolation_forest_mixed_scaling_event_audit/` as raw sensor,
+state, score, threshold, and alert timelines. The figures break both raw traces
+and score traces at their respective recording-gap limits.
+
+For validation failure #3, the first anomalous score window began at 09:48:02
+on June 5, while the first emitted notification was at 09:57:52. The documented
+failure began at 10:00, so the notification was 2 minutes 8 seconds early; the
+earlier score-window start is not itself an alarm. The first alarm burst had
+1,798 anomalous windows. Its raw profile included median TP2 8.28 (normal
+training median -0.012), DV_pressure 2.204 (-0.022), H1 -0.008 (8.81), and oil
+temperature 75.7 (58.95). Resetting DV_pressure to its normal-training model
+reference reduced mean row score by 0.0308 in the sampled rows. All three
+failure-matched notifications ended at recording discontinuities without an
+observed normal clear.
+
+For test failure #4, the first anomalous score window began at 14:26:05, before
+the 14:30 documented onset, but the first notification was not emitted until
+14:35:55 (5 minutes 55 seconds after onset). The first event's raw profile had
+median TP2 10.21, H1 -0.004, oil temperature 86.88, and motor current 5.95;
+resetting oil temperature reduced mean row score by 0.0227. These describe
+associated readings, not causes. Three notifications matched this one failure.
+The second event had no observed clear: its next score window began 13.23
+minutes after the last anomalous window.
+
+The July 8 validation burst ran from anomalous-window start 17:43:31 to
+18:22:21 (30 windows). TP2 had median 3.904, and Towers changed state about
+60.5 times per hour. This burst had no raw sampling gap over 10 seconds, so the
+selected anomalous readings are not explained by an in-burst recording dropout.
+Another notable validation event ran June 8 from 11:48 to 13:06, before a
+documented maintenance note at 16:00. It is outside the failure interval, but
+the timing means it should not automatically be treated as a benign false
+alarm.
+
+The largest selected test burst was July 22, 06:40–13:07 (379 anomalous
+windows). Its largest raw sampling gap was 27 seconds. Relative to normal
+training, the event had higher DV_eletric on-fraction (0.781 vs 0.134) and much
+lower MPG (0.017 vs 0.861), Oil_level (0.024 vs 0.988), and Caudal_impulses
+(0.024 vs 0.899) on-fractions. Several state signals changed about 101 times
+per hour. Resetting Caudal_impulses, Oil_level, and MPG to their normal modes
+reduced mean row score by 0.0456, 0.0428, and 0.0389 respectively. This is a
+distinct operating-state signature worth contextual review, not proof of an
+equipment failure. The July 31 burst also had a state shift and no raw sampling
+gap over 10 seconds, but its alarm clear was unobserved after a 239.75-minute
+gap in score starts.
+
+The gap audit distinguishes continuity *within* anomalous raw rows from the
+score-stream gap after an event. No selected event had a raw sampling gap over
+60 seconds inside its anomalous-window row union, but several alarms ended
+where score recording stopped. For example, the three validation failure #3
+notifications were followed by score-start gaps of 237.95, 63.27, and 1299.32
+minutes; their clear times are unknown, not confirmed recoveries. Alarm policy
+handling resets persistence at these recording gaps, and the saved figures
+show the score-stream breaks.
+
+“Outside-report” means only that an alarm did not overlap a documented failure
+interval. MetroPT-3 has incomplete event labels, so these alarms may represent
+unreported anomalies, mode changes, maintenance, or artifacts. Review raw
+context before calling them false alarms. All test-period observations here
+remain report-only and were not used to select the model or policy.
+
+```bash
 # Start TensorBoard 
 poetry run tensorboard --logdir results/tensorboard --bind_all
 # then open http://localhost:6006

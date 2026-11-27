@@ -29,8 +29,16 @@ import torch
 
 from data.loader import load_config
 from data.understanding import DOCUMENTED_FAILURE_REPORTS
-from data.window_dataset import WindowDataset
-from evaluation.event_detection import detect_anomaly_events, match_events_to_failures
+from data.window_dataset import (
+    WindowDataset,
+    filter_failure_windows,
+    valid_window_start_indices,
+)
+from evaluation.event_detection import (
+    detect_anomaly_events,
+    failure_window_detection_flags,
+    match_events_to_failures,
+)
 from evaluation.metrics import compute_metrics, compute_pr_auc, false_positive_rate
 from evaluation.thresholding import select_threshold
 from features.sequence_generator import compute_default_window_size
@@ -44,13 +52,13 @@ METRICS_DIR = RESULTS_DIR / "metrics"
 FIGURES_DIR = RESULTS_DIR / "figures" / "experiments"
 
 
-def _load_split_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, list[str]]:
+def _load_split_data() -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, list[str], dict[str, Any]]:
     summary = json.loads((METRICS_DIR / "preprocessing_summary.json").read_text(encoding="utf-8"))
     feature_columns = summary["selected_numeric_features"]
     train_df = pd.read_csv(ROOT / "data" / "processed" / "train.csv", parse_dates=["timestamp"])
     val_df = pd.read_csv(ROOT / "data" / "processed" / "validation.csv", parse_dates=["timestamp"])
     test_df = pd.read_csv(ROOT / "data" / "processed" / "test.csv", parse_dates=["timestamp"])
-    return train_df, val_df, test_df, feature_columns
+    return train_df, val_df, test_df, feature_columns, summary.get("preprocessing", {})
 
 
 def pointwise_failure_labels(df: pd.DataFrame, failure_windows: list[dict[str, str]] | None = None) -> np.ndarray:
@@ -66,34 +74,59 @@ def pointwise_failure_labels(df: pd.DataFrame, failure_windows: list[dict[str, s
     return labels
 
 
-def window_failure_labels(df: pd.DataFrame, *, window_size: int, stride: int, failure_windows: list[dict[str, str]] | None = None) -> np.ndarray:
+def window_failure_labels(
+    df: pd.DataFrame,
+    *,
+    window_size: int,
+    stride: int,
+    failure_windows: list[dict[str, str]] | None = None,
+    max_gap_seconds: float | None = None,
+) -> np.ndarray:
     failure_windows = failure_windows or DOCUMENTED_FAILURE_REPORTS
     timestamps = pd.to_datetime(df["timestamp"], errors="coerce")
-    labels: list[int] = []
-    for start in range(0, max(0, len(df) - window_size + 1), stride):
-        window = timestamps.iloc[start : start + window_size]
-        if window.empty:
+    valid_starts = valid_window_start_indices(
+        df,
+        timestamp_column="timestamp",
+        window_size=window_size,
+        stride=stride,
+        max_gap_seconds=max_gap_seconds,
+    )
+    starts = np.asarray(valid_starts, dtype=int)
+    labels = np.zeros(len(starts), dtype=int)
+    if not len(starts):
+        return labels
+
+    timestamp_values = timestamps.to_numpy()
+    start_times = timestamp_values[starts]
+    end_times = timestamp_values[starts + window_size - 1]
+    for report in failure_windows:
+        failure_start = pd.to_datetime(report.get("start"))
+        failure_end = pd.to_datetime(report.get("end"))
+        if pd.isna(failure_start) or pd.isna(failure_end):
             continue
-        overlaps = False
-        for report in failure_windows:
-            start_ts = pd.to_datetime(report.get("start"))
-            end_ts = pd.to_datetime(report.get("end"))
-            if pd.isna(start_ts) or pd.isna(end_ts):
-                continue
-            if (window.iloc[0] <= end_ts) and (window.iloc[-1] >= start_ts):
-                overlaps = True
-                break
-        labels.append(int(overlaps))
-    return np.asarray(labels, dtype=int)
+        labels |= (
+            (start_times <= failure_end) & (end_times >= failure_start)
+        ).astype(int)
+    return labels
 
 
-def score_lstm_windows(model: LSTMAutoencoder, df: pd.DataFrame, *, feature_columns: list[str], window_size: int, stride: int, batch_size: int = 64) -> np.ndarray:
+def score_lstm_windows(
+    model: LSTMAutoencoder,
+    df: pd.DataFrame,
+    *,
+    feature_columns: list[str],
+    window_size: int,
+    stride: int,
+    batch_size: int = 64,
+    max_gap_seconds: float | None = None,
+) -> np.ndarray:
     dataset = WindowDataset(
         df,
         feature_columns=feature_columns,
         timestamp_column="timestamp",
         window_size=window_size,
         stride=stride,
+        max_gap_seconds=max_gap_seconds,
     )
     loader = torch.utils.data.DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=0)
     model.model.eval()
@@ -111,7 +144,18 @@ def score_lstm_windows(model: LSTMAutoencoder, df: pd.DataFrame, *, feature_colu
     return np.concatenate(scores, axis=0)
 
 
-def train_or_load_lstm(model_dir: Path, *, train_df: pd.DataFrame, val_df: pd.DataFrame, feature_columns: list[str], window_size: int, stride: int) -> LSTMAutoencoder:
+def train_or_load_lstm(
+    model_dir: Path,
+    *,
+    train_df: pd.DataFrame,
+    val_df: pd.DataFrame,
+    feature_columns: list[str],
+    window_size: int,
+    stride: int,
+    max_gap_seconds: float | None = None,
+    preprocessing_settings: dict[str, Any] | None = None,
+    exclude_documented_failures: bool = True,
+) -> LSTMAutoencoder:
     model_dir.mkdir(parents=True, exist_ok=True)
     config = {
         "input_dim": len(feature_columns),
@@ -125,11 +169,26 @@ def train_or_load_lstm(model_dir: Path, *, train_df: pd.DataFrame, val_df: pd.Da
         "patience": 5,
         "random_state": 42,
         "window_size": window_size,
+        "stride": stride,
+        "max_gap_seconds": max_gap_seconds,
+        "feature_columns": feature_columns,
+        "preprocessing_settings": preprocessing_settings or {},
+        "exclude_documented_failures": exclude_documented_failures,
         "checkpoint_path": str(model_dir),
         "device": "cpu",
     }
     if (model_dir / "config.json").exists() and (model_dir / "model_state_dict.pt").exists():
-        return LSTMAutoencoder.load(model_dir)
+        saved_model = LSTMAutoencoder.load(model_dir)
+        saved_config = saved_model.config
+        if (
+            saved_config.get("window_size") == window_size
+            and saved_config.get("stride") == stride
+            and saved_config.get("max_gap_seconds") == max_gap_seconds
+            and saved_config.get("feature_columns") == feature_columns
+            and saved_config.get("preprocessing_settings") == (preprocessing_settings or {})
+            and saved_config.get("exclude_documented_failures") == exclude_documented_failures
+        ):
+            return saved_model
 
     train_dataset = WindowDataset(
         train_df,
@@ -137,7 +196,10 @@ def train_or_load_lstm(model_dir: Path, *, train_df: pd.DataFrame, val_df: pd.Da
         timestamp_column="timestamp",
         window_size=window_size,
         stride=stride,
-        failure_windows=DOCUMENTED_FAILURE_REPORTS,
+        failure_windows=(
+            DOCUMENTED_FAILURE_REPORTS if exclude_documented_failures else None
+        ),
+        max_gap_seconds=max_gap_seconds,
     )
     val_dataset = WindowDataset(
         val_df,
@@ -145,6 +207,7 @@ def train_or_load_lstm(model_dir: Path, *, train_df: pd.DataFrame, val_df: pd.Da
         timestamp_column="timestamp",
         window_size=window_size,
         stride=stride,
+        max_gap_seconds=max_gap_seconds,
     )
     train_loader = torch.utils.data.DataLoader(train_dataset, batch_size=64, shuffle=True, num_workers=0)
     val_loader = torch.utils.data.DataLoader(val_dataset, batch_size=64, shuffle=False, num_workers=0)
@@ -201,9 +264,25 @@ def detection_delay_for_thresholded_series(
     return float(np.mean(delays))
 
 
-def evaluate_isolation_forest(train_df: pd.DataFrame, val_df: pd.DataFrame, test_df: pd.DataFrame, feature_columns: list[str]) -> dict[str, Any]:
+def evaluate_isolation_forest(
+    train_df: pd.DataFrame,
+    val_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    feature_columns: list[str],
+    *,
+    exclude_documented_failures: bool = True,
+) -> dict[str, Any]:
     model = IsolationForestBaseline({"isolation_forest": {"n_estimators": 200, "contamination": 0.01, "random_state": 42, "n_jobs": -1}})
-    model.fit(train_df[feature_columns])
+    model_train_df = train_df
+    if exclude_documented_failures:
+        model_train_df = filter_failure_windows(
+            train_df,
+            timestamp_column="timestamp",
+            failure_windows=DOCUMENTED_FAILURE_REPORTS,
+        )
+    if model_train_df.empty:
+        raise ValueError("No training rows remain after excluding documented failures")
+    model.fit(model_train_df[feature_columns])
 
     val_scores = model.anomaly_score(val_df[feature_columns])
     test_scores = model.anomaly_score(test_df[feature_columns])
@@ -236,17 +315,43 @@ def evaluate_isolation_forest(train_df: pd.DataFrame, val_df: pd.DataFrame, test
         "pr_auc": metrics["pr_auc"],
         "false_positive_rate": metrics["false_positive_rate"],
         "detection_delay": metrics["detection_delay"],
+        **failure_window_detection_flags(
+            test_df["timestamp"],
+            test_preds,
+            test_scores,
+        ),
     }
 
 
-def evaluate_lstm_base(train_df: pd.DataFrame, val_df: pd.DataFrame, test_df: pd.DataFrame, feature_columns: list[str], *, window_size: int, stride: int) -> dict[str, Any]:
+def evaluate_lstm_base(
+    train_df: pd.DataFrame,
+    val_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    feature_columns: list[str],
+    *,
+    window_size: int,
+    stride: int,
+    max_gap_seconds: float | None = None,
+    preprocessing_settings: dict[str, Any] | None = None,
+    exclude_documented_failures: bool = True,
+) -> dict[str, Any]:
     model_dir = ROOT / "models" / f"lstm_autoencoder_window_{window_size}"
-    model = train_or_load_lstm(model_dir, train_df=train_df, val_df=val_df, feature_columns=feature_columns, window_size=window_size, stride=stride)
+    model = train_or_load_lstm(
+        model_dir,
+        train_df=train_df,
+        val_df=val_df,
+        feature_columns=feature_columns,
+        window_size=window_size,
+        stride=stride,
+        max_gap_seconds=max_gap_seconds,
+        preprocessing_settings=preprocessing_settings,
+        exclude_documented_failures=exclude_documented_failures,
+    )
 
-    val_scores = score_lstm_windows(model, val_df, feature_columns=feature_columns, window_size=window_size, stride=stride, batch_size=64)
-    test_scores = score_lstm_windows(model, test_df, feature_columns=feature_columns, window_size=window_size, stride=stride, batch_size=64)
-    val_labels = window_failure_labels(val_df, window_size=window_size, stride=stride)
-    test_labels = window_failure_labels(test_df, window_size=window_size, stride=stride)
+    val_scores = score_lstm_windows(model, val_df, feature_columns=feature_columns, window_size=window_size, stride=stride, batch_size=64, max_gap_seconds=max_gap_seconds)
+    test_scores = score_lstm_windows(model, test_df, feature_columns=feature_columns, window_size=window_size, stride=stride, batch_size=64, max_gap_seconds=max_gap_seconds)
+    val_labels = window_failure_labels(val_df, window_size=window_size, stride=stride, max_gap_seconds=max_gap_seconds)
+    test_labels = window_failure_labels(test_df, window_size=window_size, stride=stride, max_gap_seconds=max_gap_seconds)
 
     thr, _ = select_threshold_for_scores("lstm", val_scores, val_labels, save_dir=METRICS_DIR / "thresholds")
     test_preds = (test_scores >= thr).astype(int)
@@ -254,16 +359,19 @@ def evaluate_lstm_base(train_df: pd.DataFrame, val_df: pd.DataFrame, test_df: pd
     test_metrics["pr_auc"] = compute_pr_auc(test_labels, test_scores)
     test_metrics["false_positive_rate"] = false_positive_rate(test_labels, test_preds)
 
-    window_starts = pd.Series(np.arange(0, len(test_df) - window_size + 1, stride), dtype=int)
-    if len(window_starts) == 0:
-        window_starts = pd.Series([0], dtype=int)
-    if len(test_scores) != len(window_starts):
-        n = min(len(test_scores), len(window_starts))
-        window_starts = window_starts.iloc[:n]
+    window_starts = pd.Series(
+        valid_window_start_indices(
+            test_df,
+            timestamp_column="timestamp",
+            window_size=window_size,
+            stride=stride,
+            max_gap_seconds=max_gap_seconds,
+        ),
+        dtype=int,
+    )
     window_timestamps = test_df["timestamp"].iloc[window_starts.to_numpy()].reset_index(drop=True)
-    if len(window_timestamps) < len(test_scores):
-        pad = len(test_scores) - len(window_timestamps)
-        window_timestamps = pd.concat([window_timestamps, pd.Series([window_timestamps.iloc[-1]] * pad)], ignore_index=True)
+    if len(window_timestamps) != len(test_scores):
+        raise RuntimeError("LSTM scores and valid window timestamps are misaligned")
     test_metrics["detection_delay"] = detection_delay_for_thresholded_series(
         window_timestamps,
         test_preds,
@@ -283,17 +391,43 @@ def evaluate_lstm_base(train_df: pd.DataFrame, val_df: pd.DataFrame, test_df: pd
         "pr_auc": test_metrics["pr_auc"],
         "false_positive_rate": test_metrics["false_positive_rate"],
         "detection_delay": test_metrics["detection_delay"],
+        **failure_window_detection_flags(
+            window_timestamps,
+            test_preds,
+            test_scores,
+        ),
     }
 
 
-def threshold_sensitivity_lstm(train_df: pd.DataFrame, val_df: pd.DataFrame, test_df: pd.DataFrame, feature_columns: list[str], *, window_size: int, stride: int) -> list[dict[str, Any]]:
+def threshold_sensitivity_lstm(
+    train_df: pd.DataFrame,
+    val_df: pd.DataFrame,
+    test_df: pd.DataFrame,
+    feature_columns: list[str],
+    *,
+    window_size: int,
+    stride: int,
+    max_gap_seconds: float | None = None,
+    preprocessing_settings: dict[str, Any] | None = None,
+    exclude_documented_failures: bool = True,
+) -> list[dict[str, Any]]:
     model_dir = ROOT / "models" / f"lstm_autoencoder_window_{window_size}"
-    model = train_or_load_lstm(model_dir, train_df=train_df, val_df=val_df, feature_columns=feature_columns, window_size=window_size, stride=stride)
+    model = train_or_load_lstm(
+        model_dir,
+        train_df=train_df,
+        val_df=val_df,
+        feature_columns=feature_columns,
+        window_size=window_size,
+        stride=stride,
+        max_gap_seconds=max_gap_seconds,
+        preprocessing_settings=preprocessing_settings,
+        exclude_documented_failures=exclude_documented_failures,
+    )
 
-    val_scores = score_lstm_windows(model, val_df, feature_columns=feature_columns, window_size=window_size, stride=stride)
-    test_scores = score_lstm_windows(model, test_df, feature_columns=feature_columns, window_size=window_size, stride=stride)
-    val_labels = window_failure_labels(val_df, window_size=window_size, stride=stride)
-    test_labels = window_failure_labels(test_df, window_size=window_size, stride=stride)
+    val_scores = score_lstm_windows(model, val_df, feature_columns=feature_columns, window_size=window_size, stride=stride, max_gap_seconds=max_gap_seconds)
+    test_scores = score_lstm_windows(model, test_df, feature_columns=feature_columns, window_size=window_size, stride=stride, max_gap_seconds=max_gap_seconds)
+    val_labels = window_failure_labels(val_df, window_size=window_size, stride=stride, max_gap_seconds=max_gap_seconds)
+    test_labels = window_failure_labels(test_df, window_size=window_size, stride=stride, max_gap_seconds=max_gap_seconds)
 
     thresholds = [
         float(np.quantile(val_scores, 0.90)),
@@ -304,16 +438,19 @@ def threshold_sensitivity_lstm(train_df: pd.DataFrame, val_df: pd.DataFrame, tes
     thresholds.append(float(scel_thr))
     thresholds = sorted(set(thresholds))
 
-    window_starts = pd.Series(np.arange(0, len(test_df) - window_size + 1, stride), dtype=int)
-    if len(window_starts) == 0:
-        window_starts = pd.Series([0], dtype=int)
-    if len(test_scores) != len(window_starts):
-        n = min(len(test_scores), len(window_starts))
-        window_starts = window_starts.iloc[:n]
+    window_starts = pd.Series(
+        valid_window_start_indices(
+            test_df,
+            timestamp_column="timestamp",
+            window_size=window_size,
+            stride=stride,
+            max_gap_seconds=max_gap_seconds,
+        ),
+        dtype=int,
+    )
     window_timestamps = test_df["timestamp"].iloc[window_starts.to_numpy()].reset_index(drop=True)
-    if len(window_timestamps) < len(test_scores):
-        pad = len(test_scores) - len(window_timestamps)
-        window_timestamps = pd.concat([window_timestamps, pd.Series([window_timestamps.iloc[-1]] * pad)], ignore_index=True)
+    if len(window_timestamps) != len(test_scores):
+        raise RuntimeError("LSTM scores and valid window timestamps are misaligned")
 
     rows: list[dict[str, Any]] = []
     for thr in thresholds:
@@ -371,29 +508,54 @@ def generate_visualizations(results_df: pd.DataFrame) -> None:
         plt.savefig(FIGURES_DIR / "threshold_vs_precision_recall.png", dpi=200)
         plt.close()
 
-    failure_labels = ["Failure 1", "Failure 1b", "Failure 3", "Failure 4"]
-    if_detected = [0, 0, 0, 1]
-    lstm_detected = [0, 0, 0, 1]
-    x = np.arange(len(failure_labels))
-    width = 0.35
-    fig, ax = plt.subplots(figsize=(8, 5))
-    ax.bar(x - width / 2, if_detected, width=width, label="Isolation Forest", color="#4C72B0")
-    ax.bar(x + width / 2, lstm_detected, width=width, label="LSTM", color="#55A868")
-    ax.set_xticks(x)
-    ax.set_xticklabels(failure_labels)
-    ax.set_ylabel("Detected (1=yes)")
-    ax.set_title("Documented failure-window overlap in frozen test set")
-    ax.set_ylim(0, 1.2)
-    ax.legend(frameon=False)
-    plt.tight_layout()
-    plt.savefig(FIGURES_DIR / "failure_window_overlap.png", dpi=200)
-    plt.close(fig)
+    failure_columns = [
+        f"failure_{window['id']}_detected" for window in DOCUMENTED_FAILURE_REPORTS
+    ]
+    model_summary = results_df[
+        results_df["experiment"].isin(["Experiment A — Baseline", "Experiment B — LSTM"])
+    ].drop_duplicates(subset=["model"], keep="first")
+    available_failures = [
+        column for column in failure_columns
+        if column in model_summary and model_summary[column].notna().any()
+    ]
+    if available_failures and not model_summary.empty:
+        x = np.arange(len(available_failures))
+        width = 0.35
+        fig, ax = plt.subplots(figsize=(8, 5))
+        for offset, (_, row) in zip(
+            (-width / 2, width / 2),
+            model_summary.iterrows(),
+        ):
+            detected = row[available_failures].dropna().astype(float)
+            positions = [
+                available_failures.index(column) for column in detected.index
+            ]
+            ax.bar(
+                np.asarray(positions) + offset,
+                detected.to_numpy(),
+                width=width,
+                label=row["model"],
+            )
+        ax.set_xticks(x)
+        ax.set_xticklabels([
+            "Failure " + column.removeprefix("failure_").removesuffix("_detected")
+            for column in available_failures
+        ])
+        ax.set_ylabel("Detected (1=yes)")
+        ax.set_title("Measured failure-window overlap in frozen test set")
+        ax.set_ylim(0, 1.2)
+        ax.legend(frameon=False)
+        plt.tight_layout()
+        plt.savefig(FIGURES_DIR / "failure_window_overlap.png", dpi=200)
+        plt.close(fig)
 
-    model_summary = results_df[results_df["experiment"].isin(["Experiment A — Baseline", "Experiment B — LSTM"])].copy()
+    model_summary = results_df[
+        results_df["experiment"].isin(["Experiment A — Baseline", "Experiment B — LSTM"])
+    ].drop_duplicates(subset=["model"], keep="first")
     if not model_summary.empty:
         fig, ax = plt.subplots(figsize=(8, 5))
         labels = [f"{row['model']} ({row['parameter_value']})" for _, row in model_summary.iterrows()]
-        ax.bar(labels, model_summary["f1"], color=["#4C72B0", "#55A868"])
+        ax.bar(labels, model_summary["f1"], color=["#4C72B0", "#55A868"][:len(model_summary)])
         ax.set_title("Model comparison (F1)")
         ax.set_ylabel("F1")
         ax.set_ylim(0, max(1.0, model_summary["f1"].max() * 1.3 + 0.05))
@@ -408,22 +570,78 @@ def main() -> None:
     METRICS_DIR.mkdir(parents=True, exist_ok=True)
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 
-    train_df, val_df, test_df, feature_columns = _load_split_data()
+    train_df, val_df, test_df, feature_columns, preprocessing_settings = _load_split_data()
     cfg = load_config(CONFIG_PATH)
+    preprocessing_cfg = cfg.get("preprocessing") or {}
     base_stride = int((cfg.get("lstm") or {}).get("stride", 1))
     initial_window = int((cfg.get("lstm") or {}).get("window_size", compute_default_window_size()))
+    max_gap_seconds = preprocessing_cfg.get("max_contiguous_gap_seconds", 60)
+    exclude_failures = bool(
+        preprocessing_cfg.get("exclude_documented_failures_from_training", True)
+    )
 
     rows: list[dict[str, Any]] = []
-    rows.append(evaluate_isolation_forest(train_df, val_df, test_df, feature_columns))
-    rows.append(evaluate_lstm_base(train_df, val_df, test_df, feature_columns, window_size=initial_window, stride=base_stride))
+    rows.append(evaluate_isolation_forest(
+        train_df,
+        val_df,
+        test_df,
+        feature_columns,
+        exclude_documented_failures=exclude_failures,
+    ))
+    rows.append(evaluate_lstm_base(
+        train_df,
+        val_df,
+        test_df,
+        feature_columns,
+        window_size=initial_window,
+        stride=base_stride,
+        max_gap_seconds=max_gap_seconds,
+        preprocessing_settings=preprocessing_settings,
+        exclude_documented_failures=exclude_failures,
+    ))
 
     for window_size in [30, 60, 120]:
-        rows.append(evaluate_lstm_base(train_df, val_df, test_df, feature_columns, window_size=window_size, stride=base_stride))
+        rows.append(evaluate_lstm_base(
+            train_df,
+            val_df,
+            test_df,
+            feature_columns,
+            window_size=window_size,
+            stride=base_stride,
+            max_gap_seconds=max_gap_seconds,
+            preprocessing_settings=preprocessing_settings,
+            exclude_documented_failures=exclude_failures,
+        ))
 
-    rows.extend(threshold_sensitivity_lstm(train_df, val_df, test_df, feature_columns, window_size=initial_window, stride=base_stride))
+    rows.extend(threshold_sensitivity_lstm(
+        train_df,
+        val_df,
+        test_df,
+        feature_columns,
+        window_size=initial_window,
+        stride=base_stride,
+        max_gap_seconds=max_gap_seconds,
+        preprocessing_settings=preprocessing_settings,
+        exclude_documented_failures=exclude_failures,
+    ))
 
     results_df = pd.DataFrame(rows)
-    results_df = results_df[["experiment", "model", "parameter", "parameter_value", "precision", "recall", "f1", "pr_auc", "false_positive_rate", "detection_delay"]]
+    result_columns = [
+        "experiment",
+        "model",
+        "parameter",
+        "parameter_value",
+        "precision",
+        "recall",
+        "f1",
+        "pr_auc",
+        "false_positive_rate",
+        "detection_delay",
+        *[f"failure_{window['id']}_detected" for window in DOCUMENTED_FAILURE_REPORTS],
+    ]
+    results_df = results_df[
+        [column for column in result_columns if column in results_df.columns]
+    ]
     results_df.to_csv(METRICS_DIR / "experiment_results.csv", index=False)
 
     generate_visualizations(results_df)

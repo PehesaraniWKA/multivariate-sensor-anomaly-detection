@@ -12,11 +12,11 @@ import pandas as pd
 import torch
 
 from data.loader import load_config
+from data.experiment_paths import resolve_experiment_paths
 from data.understanding import DOCUMENTED_FAILURE_REPORTS
-from data.window_dataset import WindowDataset
+from data.window_dataset import WindowDataset, valid_window_start_indices
 from evaluation.metrics import compute_metrics
 from evaluation.thresholding import select_threshold
-from features.sequence_generator import compute_default_window_size
 from models.lstm_autoencoder import LSTMAutoencoder
 
 
@@ -27,34 +27,53 @@ def build_window_labels(
     stride: int,
     failure_windows: list[dict[str, str]] | None = None,
     timestamp_column: str = "timestamp",
+    max_gap_seconds: float | None = None,
 ) -> np.ndarray:
     failure_windows = failure_windows or DOCUMENTED_FAILURE_REPORTS
     timestamps = pd.to_datetime(df[timestamp_column], errors="coerce")
-    labels: list[int] = []
-    for start in range(0, max(0, len(df) - window_size + 1), stride):
-        window = timestamps.iloc[start : start + window_size]
-        if window.empty:
+    valid_starts = valid_window_start_indices(
+        df,
+        timestamp_column=timestamp_column,
+        window_size=window_size,
+        stride=stride,
+        max_gap_seconds=max_gap_seconds,
+    )
+    starts = np.asarray(valid_starts, dtype=int)
+    labels = np.zeros(len(starts), dtype=int)
+    if not len(starts):
+        return labels
+
+    timestamp_values = timestamps.to_numpy()
+    start_times = timestamp_values[starts]
+    end_times = timestamp_values[starts + window_size - 1]
+    for report in failure_windows:
+        failure_start = pd.to_datetime(report.get("start"))
+        failure_end = pd.to_datetime(report.get("end"))
+        if pd.isna(failure_start) or pd.isna(failure_end):
             continue
-        overlaps = False
-        for report in failure_windows:
-            start_ts = pd.to_datetime(report.get("start"))
-            end_ts = pd.to_datetime(report.get("end"))
-            if pd.isna(start_ts) or pd.isna(end_ts):
-                continue
-            if (window.iloc[0] <= end_ts) and (window.iloc[-1] >= start_ts):
-                overlaps = True
-                break
-        labels.append(int(overlaps))
-    return np.asarray(labels, dtype=int)
+        labels |= (
+            (start_times <= failure_end) & (end_times >= failure_start)
+        ).astype(int)
+    return labels
 
 
-def score_split(model: LSTMAutoencoder, df: pd.DataFrame, *, feature_columns: list[str], window_size: int, stride: int, batch_size: int = 64) -> np.ndarray:
+def score_split(
+    model: LSTMAutoencoder,
+    df: pd.DataFrame,
+    *,
+    feature_columns: list[str],
+    window_size: int,
+    stride: int,
+    batch_size: int = 64,
+    max_gap_seconds: float | None = None,
+) -> tuple[np.ndarray, WindowDataset]:
     dataset = WindowDataset(
         df,
         feature_columns=feature_columns,
         timestamp_column="timestamp",
         window_size=window_size,
         stride=stride,
+        max_gap_seconds=max_gap_seconds,
     )
     loader = torch.utils.data.DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=0)
 
@@ -69,37 +88,71 @@ def score_split(model: LSTMAutoencoder, df: pd.DataFrame, *, feature_columns: li
             error = ((batch - recon) ** 2).mean(dim=(1, 2)).detach().cpu().numpy()
             scores.append(error)
     if not scores:
-        return np.empty((0,), dtype=float)
-    return np.concatenate(scores, axis=0)
+        return np.empty((0,), dtype=float), dataset
+    return np.concatenate(scores, axis=0), dataset
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate trained LSTM model")
-    parser.add_argument("--model-dir", type=str, default="models/lstm_autoencoder")
+    parser.add_argument("--model-dir", type=str, default=None)
+    parser.add_argument("--run-name", type=str, default="baseline")
     parser.add_argument("--stride", type=int, default=None)
     parser.add_argument("--batch-size", type=int, default=64)
     args = parser.parse_args()
 
     root = Path(__file__).resolve().parents[1]
     cfg = load_config(root / "configs" / "config.yaml")
-    summary = json.loads((root / "results" / "metrics" / "preprocessing_summary.json").read_text(encoding="utf-8"))
+    paths = resolve_experiment_paths(
+        root,
+        args.run_name,
+        baseline_processed_dir=cfg.get("data", {}).get("processed_dir", "data/processed"),
+    )
+    summary = json.loads((paths.metrics_dir / "preprocessing_summary.json").read_text(encoding="utf-8"))
     feature_columns = summary["selected_numeric_features"]
-    window_size = compute_default_window_size()
-    stride = args.stride if args.stride is not None else int((cfg.get("lstm") or {}).get("stride", 1))
+    preprocessing_settings = summary.get("preprocessing", {})
+    lstm_settings = cfg.get("lstm") or {}
+    configured_stride = int(lstm_settings.get("stride", 1))
+    max_gap_seconds = (cfg.get("preprocessing") or {}).get(
+        "max_contiguous_gap_seconds", 60
+    )
 
-    model_dir = root / args.model_dir
+    model_dir = Path(args.model_dir) if args.model_dir else paths.model_dir
+    if not model_dir.is_absolute():
+        model_dir = root / model_dir
     model = LSTMAutoencoder.load(model_dir)
+    window_size = int(
+        model.config.get(
+            "window_size",
+            lstm_settings.get(
+                "window_size",
+                lstm_settings.get("sequence_length", 60),
+            ),
+        )
+    )
+    stride = (
+        args.stride
+        if args.stride is not None
+        else int(model.config.get("stride", configured_stride))
+    )
+    if (
+        model.config.get("max_gap_seconds") != max_gap_seconds
+        or model.config.get("preprocessing_settings") != preprocessing_settings
+    ):
+        raise ValueError(
+            "The saved LSTM was trained with different preprocessing settings. "
+            "Run scripts/train_lstm.py again before evaluation."
+        )
 
-    val_df = pd.read_csv(root / "data" / "processed" / "validation.csv", parse_dates=["timestamp"])
-    test_df = pd.read_csv(root / "data" / "processed" / "test.csv", parse_dates=["timestamp"])
+    val_df = pd.read_csv(paths.processed_dir / "validation.csv", parse_dates=["timestamp"])
+    test_df = pd.read_csv(paths.processed_dir / "test.csv", parse_dates=["timestamp"])
 
-    val_scores = score_split(model, val_df, feature_columns=feature_columns, window_size=window_size, stride=stride, batch_size=args.batch_size)
-    test_scores = score_split(model, test_df, feature_columns=feature_columns, window_size=window_size, stride=stride, batch_size=args.batch_size)
+    val_scores, val_dataset = score_split(model, val_df, feature_columns=feature_columns, window_size=window_size, stride=stride, batch_size=args.batch_size, max_gap_seconds=max_gap_seconds)
+    test_scores, test_dataset = score_split(model, test_df, feature_columns=feature_columns, window_size=window_size, stride=stride, batch_size=args.batch_size, max_gap_seconds=max_gap_seconds)
 
-    val_labels = build_window_labels(val_df, window_size=window_size, stride=stride, failure_windows=DOCUMENTED_FAILURE_REPORTS)
-    test_labels = build_window_labels(test_df, window_size=window_size, stride=stride, failure_windows=DOCUMENTED_FAILURE_REPORTS)
+    val_labels = build_window_labels(val_df, window_size=window_size, stride=stride, failure_windows=DOCUMENTED_FAILURE_REPORTS, max_gap_seconds=max_gap_seconds)
+    test_labels = build_window_labels(test_df, window_size=window_size, stride=stride, failure_windows=DOCUMENTED_FAILURE_REPORTS, max_gap_seconds=max_gap_seconds)
 
-    threshold_dir = root / "results" / "metrics" / "thresholds"
+    threshold_dir = paths.metrics_dir / "thresholds"
     threshold_dir.mkdir(parents=True, exist_ok=True)
     threshold_result = select_threshold(
         "lstm",
@@ -117,7 +170,7 @@ def main() -> None:
     val_metrics = compute_metrics(val_labels, val_preds)
     test_metrics = compute_metrics(test_labels, test_preds)
 
-    metrics_path = root / "results" / "metrics" / "lstm_evaluation_metrics.json"
+    metrics_path = paths.metrics_dir / "lstm_evaluation_metrics.json"
     metrics = {
         "threshold": threshold_result.threshold,
         "threshold_strategy": threshold_result.strategy,
@@ -126,8 +179,14 @@ def main() -> None:
     }
     metrics_path.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
 
-    np.savetxt(root / "results" / "metrics" / "lstm_validation_scores.csv", val_scores, delimiter=",")
-    np.savetxt(root / "results" / "metrics" / "lstm_test_scores.csv", test_scores, delimiter=",")
+    val_score_frame = val_dataset.get_window_timestamps()
+    test_score_frame = test_dataset.get_window_timestamps()
+    if len(val_score_frame) != len(val_scores) or len(test_score_frame) != len(test_scores):
+        raise RuntimeError("LSTM scores and window timestamps are misaligned.")
+    val_score_frame["reconstruction_error"] = val_scores
+    test_score_frame["reconstruction_error"] = test_scores
+    val_score_frame.to_csv(paths.metrics_dir / "lstm_validation_scores.csv", index=False)
+    test_score_frame.to_csv(paths.metrics_dir / "lstm_test_scores.csv", index=False)
 
     print(f"Selected validation threshold: {threshold_result.threshold:.6f}")
     print(json.dumps({"validation": val_metrics, "test": test_metrics}, indent=2))

@@ -2,7 +2,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from evaluation.event_detection import detect_anomaly_events, match_events_to_failures
+from evaluation.event_detection import (
+    detect_anomaly_events,
+    failure_window_detection_flags,
+    match_events_to_failures,
+)
 from visualization.plots import plot_event_sensor_summary
 
 
@@ -123,6 +127,32 @@ def test_match_events_to_failures_overlap_rule():
     ])
     non_overlap = match_events_to_failures(non_overlap_events, failure_windows, match_rule="overlap")
     assert bool(non_overlap.iloc[0]["detected"]) is False
+
+
+def test_failure_window_flags_use_predictions_and_mark_unobserved_failures():
+    timestamps = pd.date_range("2020-01-01 00:00:00", periods=3, freq="30s")
+    flags = failure_window_detection_flags(
+        timestamps,
+        predictions=np.array([0, 1, 1]),
+        scores=np.array([0.1, 0.8, 0.9]),
+        failure_windows=[
+            {
+                "id": "test",
+                "start": "2020-01-01 00:00:30",
+                "end": "2020-01-01 00:01:00",
+            },
+            {
+                "id": "outside",
+                "start": "2020-01-02 00:00:00",
+                "end": "2020-01-02 01:00:00",
+            },
+        ],
+    )
+
+    assert flags == {
+        "failure_test_detected": True,
+        "failure_outside_detected": None,
+    }
 
 
 def test_plot_event_sensor_summary_handles_misaligned_scores():
