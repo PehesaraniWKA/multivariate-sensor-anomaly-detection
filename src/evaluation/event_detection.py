@@ -338,6 +338,105 @@ def failure_window_detection_flags(
     return flags
 
 
+def evaluate_failure_warnings(
+    events: pd.DataFrame,
+    failure_windows: Iterable[dict[str, Any]],
+    *,
+    warning_horizon_minutes: float = 30.0,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Classify issued notifications against documented failure windows.
+
+    Returns (failure_evaluation, unmatched_alarm_events). An unmatched alarm
+    means it is outside the configured documented-failure match; it is not
+    automatically a confirmed false alarm.
+    """
+    if warning_horizon_minutes < 0:
+        raise ValueError("warning_horizon_minutes must be non-negative")
+
+    notifications = events.copy()
+    if "notification_issued" in notifications:
+        notifications = notifications.loc[
+            notifications["notification_issued"].fillna(True).astype(bool)
+        ].copy()
+    if "first_alert_time" not in notifications:
+        if "start_time" not in notifications:
+            raise ValueError(
+                "Alarm events require first_alert_time or start_time"
+            )
+        notifications["first_alert_time"] = notifications["start_time"]
+    notifications["first_alert_time"] = pd.to_datetime(
+        notifications["first_alert_time"],
+        errors="coerce",
+    )
+    notifications = notifications.loc[
+        notifications["first_alert_time"].notna()
+    ].copy()
+
+    horizon = pd.Timedelta(minutes=float(warning_horizon_minutes))
+    failure_rows: list[dict[str, Any]] = []
+    matched_event_ids: set[Any] = set()
+
+    for index, window in enumerate(failure_windows):
+        failure_id = window.get("id", index + 1)
+        failure_start = pd.Timestamp(window["start"])
+        failure_end = pd.Timestamp(window["end"])
+        candidates = notifications.loc[
+            notifications["first_alert_time"].between(
+                failure_start - horizon,
+                failure_end,
+                inclusive="both",
+            )
+        ].copy()
+
+        if candidates.empty:
+            status = "missed"
+            notification_time = pd.NaT
+            event_id = None
+            signed_minutes = None
+        else:
+            candidates = candidates.sort_values("first_alert_time")
+            candidate = candidates.iloc[0]
+            notification_time = pd.Timestamp(candidate["first_alert_time"])
+            event_id = candidate.get("event_id")
+            if event_id is not None:
+                matched_event_ids.add(event_id)
+            signed_minutes = (
+                notification_time - failure_start
+            ).total_seconds() / 60.0
+            if notification_time < failure_start - horizon:
+                status = "outside_warning_horizon"
+            elif notification_time < failure_start:
+                status = "valid_early_warning"
+            elif notification_time <= failure_end:
+                status = "detection_during_failure"
+            else:
+                status = "outside_warning_horizon"
+
+        failure_rows.append({
+            "failure_id": failure_id,
+            "failure_start": failure_start,
+            "failure_end": failure_end,
+            "warning_horizon_minutes": warning_horizon_minutes,
+            "status": status,
+            "notification_time": notification_time,
+            "event_id": event_id,
+            "signed_warning_lead_or_detection_delay_minutes": signed_minutes,
+        })
+
+    if "event_id" in events:
+        unmatched = events.loc[
+            ~events["event_id"].isin(matched_event_ids)
+        ].copy()
+        unmatched["classification"] = "outside-documented-failure alarm"
+    else:
+        unmatched = pd.DataFrame(
+            columns=[*events.columns, "classification"],
+        )
+
+    failure_evaluation = pd.DataFrame(failure_rows)
+    return failure_evaluation, unmatched
+
+
 def save_event_table(
     events: pd.DataFrame,
     *,
@@ -479,6 +578,7 @@ __all__ = [
     "group_anomaly_events",
     "match_events_to_failures",
     "failure_window_detection_flags",
+    "evaluate_failure_warnings",
     "compute_lstm_sensor_contributions",
     "isolation_forest_event_limitations",
     "save_event_table",

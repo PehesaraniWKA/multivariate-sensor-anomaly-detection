@@ -141,6 +141,11 @@ poetry run python scripts/inspect_metropt3.py
 #           scale from normal training rows, and write processed CSVs
 poetry run python scripts/run_preprocessing.py
 
+# Causal/offline-simulation preprocessing: resampled values use only observations
+# available at or before each timestamp and are never interpolated across gaps.
+# This is separate from the existing retrospective mixed-scaling experiment.
+poetry run python scripts/run_preprocessing.py --run-name causal_mixed_scaling --scaling-method continuous_only --preprocessing-mode causal
+
 # Phase 4 — generate EDA figures and findings
 poetry run python scripts/run_eda.py
 

@@ -7,6 +7,7 @@ import argparse
 import json
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +23,11 @@ from data.understanding import DOCUMENTED_FAILURE_REPORTS
 from data.window_dataset import filter_failure_windows, valid_window_start_indices
 from models.isolation_forest import IsolationForestBaseline
 from scripts.calibrate_lstm_thresholds import _normal_validation_thresholds
+from evaluation.experiment_registry import (
+    save_experiment_registry,
+    save_selected_policy,
+)
+from evaluation.alarm_policy import AlarmPolicyConfig
 from scripts.evaluate_lstm_alarm_policies import (
     BRIDGE_OPTIONS,
     COOLDOWN_OPTIONS_MINUTES,
@@ -206,6 +212,17 @@ def main() -> None:
 
     root = REPO_ROOT
     config = load_config(root / "configs" / "config.yaml")
+    alarm_policy = AlarmPolicyConfig.from_config(config)
+    global VALIDATION_FALSE_ALARM_BUDGET
+    global CALIBRATION_PERCENTILES
+    global PROVISIONAL_LSTM_POLICY
+    global MATCHED_COMPARISON_POLICY
+    VALIDATION_FALSE_ALARM_BUDGET = (
+        alarm_policy.validation_false_alarm_budget_per_24h
+    )
+    CALIBRATION_PERCENTILES = alarm_policy.calibration_percentiles
+    PROVISIONAL_LSTM_POLICY = alarm_policy.provisional_lstm
+    MATCHED_COMPARISON_POLICY = alarm_policy.matched_comparison
     paths = resolve_experiment_paths(
         root,
         args.run_name,
@@ -502,6 +519,37 @@ def main() -> None:
     (model_dir / "experiment_metadata.json").write_text(
         json.dumps(metadata, indent=2),
         encoding="utf-8",
+    )
+    save_selected_policy(
+        model_dir,
+        model_name="Isolation Forest",
+        policy=selected_policy,
+        test_used_for_policy_selection=False,
+    )
+    save_experiment_registry(
+        model_dir,
+        experiment_id=f"{args.run_name}-isolation-forest",
+        repo_root=root,
+        manifest={
+            "execution_time_utc": datetime.now(timezone.utc).isoformat(),
+            "run_name": args.run_name,
+            "dataset_split": summary.get("split_timestamps"),
+            "preprocessing": summary.get("preprocessing"),
+            "model": "Isolation Forest",
+            "model_config": model_config,
+            "selected_policy": selected_policy,
+            "test_used_for_policy_selection": False,
+            "result_locations": {
+                "comparison": str(comparison_path),
+                "matched_comparison": str(matched_comparison_path),
+                "validation_events": str(
+                    paths.metrics_dir / "isolation_forest_validation_alarm_events.csv"
+                ),
+                "test_events": str(
+                    paths.metrics_dir / "isolation_forest_test_alarm_events.csv"
+                ),
+            },
+        },
     )
 
     print("Selected Isolation Forest policy (validation only):")

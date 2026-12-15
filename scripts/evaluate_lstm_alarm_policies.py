@@ -14,6 +14,7 @@ import pandas as pd
 from data.experiment_paths import resolve_experiment_paths
 from data.loader import load_config
 from data.understanding import DOCUMENTED_FAILURE_REPORTS
+from evaluation.alarm_policy import AlarmPolicyConfig
 from evaluation.metrics import compute_metrics
 
 
@@ -364,6 +365,13 @@ def main() -> None:
 
     root = Path(__file__).resolve().parents[1]
     config = load_config(root / "configs" / "config.yaml")
+    alarm_policy = AlarmPolicyConfig.from_config(config)
+    global PERSISTENCE_OPTIONS
+    global BRIDGE_OPTIONS
+    global COOLDOWN_OPTIONS_MINUTES
+    PERSISTENCE_OPTIONS = alarm_policy.persistence_options
+    BRIDGE_OPTIONS = alarm_policy.bridge_normal_window_options
+    COOLDOWN_OPTIONS_MINUTES = alarm_policy.cooldown_minutes_options
     paths = resolve_experiment_paths(
         root,
         args.run_name,

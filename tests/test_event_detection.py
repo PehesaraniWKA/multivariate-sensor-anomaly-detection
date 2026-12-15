@@ -4,6 +4,7 @@ import pytest
 
 from evaluation.event_detection import (
     detect_anomaly_events,
+    evaluate_failure_warnings,
     failure_window_detection_flags,
     match_events_to_failures,
 )
@@ -182,3 +183,51 @@ def test_plot_event_sensor_summary_handles_misaligned_scores():
 
     assert fig is not None
     assert len(fig.axes) == 2
+
+
+def test_evaluate_failure_warnings_separates_early_and_post_onset():
+    events = pd.DataFrame([
+        {
+            "event_id": 1,
+            "first_alert_time": pd.Timestamp("2020-01-01 09:50:00"),
+            "notification_issued": True,
+        },
+        {
+            "event_id": 2,
+            "first_alert_time": pd.Timestamp("2020-01-01 10:05:00"),
+            "notification_issued": True,
+        },
+        {
+            "event_id": 3,
+            "first_alert_time": pd.Timestamp("2020-01-02 12:00:00"),
+            "notification_issued": True,
+        },
+    ])
+    failures = [
+        {
+            "id": 1,
+            "start": "2020-01-01 10:00:00",
+            "end": "2020-01-01 11:00:00",
+        },
+        {
+            "id": 2,
+            "start": "2020-01-02 10:00:00",
+            "end": "2020-01-02 11:00:00",
+        },
+    ]
+
+    failure_evaluation, unmatched = evaluate_failure_warnings(
+        events,
+        failures,
+        warning_horizon_minutes=30,
+    )
+
+    assert failure_evaluation.iloc[0]["status"] == "valid_early_warning"
+    assert (
+        failure_evaluation.iloc[0][
+            "signed_warning_lead_or_detection_delay_minutes"
+        ]
+        == -10.0
+    )
+    assert failure_evaluation.iloc[1]["status"] == "missed"
+    assert set(unmatched["event_id"]) == {2, 3}

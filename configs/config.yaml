@@ -13,6 +13,7 @@ split:
   validation_end: "2020-07-15"
 
 preprocessing:
+  mode: retrospective  # retrospective or causal
   resampling_rule: "10s"  # set to null to disable resampling
   max_contiguous_gap_seconds: 60
   missing_value_strategy: interpolate  # interpolate or error on remaining NaNs
@@ -49,6 +50,24 @@ anomaly_grouping:
   # min_event_length: null
   # merge_gap: null
   # warning_horizon: null
+
+alarm_policy:
+  validation_false_alarm_budget_per_24h: 5.0
+  calibration_percentiles: [95.0, 97.0, 99.0]
+  persistence_options: [1, 2, 3]
+  bridge_normal_window_options: [0, 1]
+  cooldown_minutes_options: [0.0, 5.0]
+  matched_comparison:
+    normal_validation_percentile: 99.0
+    min_anomalous_windows: 1
+    bridge_normal_windows: 1
+    cooldown_minutes: 5.0
+  provisional_lstm:
+    normal_validation_percentile: 99.0
+    min_anomalous_windows: 1
+    bridge_normal_windows: 1
+    cooldown_minutes: 0.0
+  warning_horizon_minutes: 30
 
 reproducibility:
   seed: 42

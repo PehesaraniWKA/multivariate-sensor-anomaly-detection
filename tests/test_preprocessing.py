@@ -7,6 +7,7 @@ from data.preprocessing import (
     validate_dataframe,
     chronological_split,
     prepare_time_series_split,
+    prepare_causal_time_series_split,
     TrainOnlyScaler,
     scale_splits,
 )
@@ -132,3 +133,84 @@ def test_prepare_time_series_requires_gap_threshold_when_filling():
             resampling_rule=None,
             missing_value_strategy="interpolate",
         )
+
+
+def test_causal_preprocessing_does_not_use_future_observations():
+    df = pd.DataFrame({
+        "timestamp": pd.to_datetime([
+            "2020-01-01 00:00:01",
+            "2020-01-01 00:00:09",
+            "2020-01-01 00:00:15",
+        ]),
+        "continuous": [1.0, 9.0, 15.0],
+        "state": [0, 1, 1],
+    })
+
+    prepared = prepare_causal_time_series_split(
+        df,
+        timestamp_column="timestamp",
+        continuous_columns=["continuous"],
+        state_columns=["state"],
+        max_gap_seconds=60,
+        resampling_rule="10s",
+        missing_value_strategy="interpolate",
+    )
+
+    assert prepared["timestamp"].tolist() == [
+        pd.Timestamp("2020-01-01 00:00:01"),
+        pd.Timestamp("2020-01-01 00:00:11"),
+    ]
+    assert prepared["continuous"].tolist() == [1.0, 9.0]
+    assert prepared["state"].tolist() == [0.0, 1.0]
+
+
+def test_causal_preprocessing_preserves_large_recording_gaps():
+    df = pd.DataFrame({
+        "timestamp": pd.to_datetime([
+            "2020-01-01 00:00:00",
+            "2020-01-01 00:00:20",
+            "2020-01-01 02:00:00",
+            "2020-01-01 02:00:20",
+        ]),
+        "continuous": [0.0, 2.0, 100.0, 102.0],
+        "state": [0, 1, 1, 0],
+    })
+
+    prepared = prepare_causal_time_series_split(
+        df,
+        timestamp_column="timestamp",
+        continuous_columns=["continuous"],
+        state_columns=["state"],
+        max_gap_seconds=60,
+        resampling_rule="10s",
+        missing_value_strategy="interpolate",
+    )
+
+    assert len(prepared) == 6
+    assert prepared["timestamp"].diff().max().total_seconds() > 3600
+    assert prepared["continuous"].between(0.0, 102.0).sum() == 6
+
+
+def test_causal_preprocessing_aggregates_duplicate_timestamps():
+    df = pd.DataFrame({
+        "timestamp": pd.to_datetime([
+            "2020-01-01 00:00:00",
+            "2020-01-01 00:00:00",
+            "2020-01-01 00:00:10",
+        ]),
+        "continuous": [1.0, 3.0, 5.0],
+        "state": [0, 1, 1],
+    })
+
+    prepared = prepare_causal_time_series_split(
+        df,
+        timestamp_column="timestamp",
+        continuous_columns=["continuous"],
+        state_columns=["state"],
+        max_gap_seconds=60,
+        resampling_rule="10s",
+        missing_value_strategy="interpolate",
+    )
+
+    assert prepared["continuous"].tolist() == [2.0, 5.0]
+    assert prepared["state"].tolist() == [1.0, 1.0]

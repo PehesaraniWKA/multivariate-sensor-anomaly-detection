@@ -14,6 +14,7 @@ try:
         chronological_split,
         timestamp_split,
         prepare_time_series_split,
+        prepare_causal_time_series_split,
         scale_splits,
         save_preprocessing_summary,
     )
@@ -36,6 +37,12 @@ def main():
         choices=["standard", "continuous_only", "none"],
         default=None,
         help="Override the configured scaling method for this run.",
+    )
+    parser.add_argument(
+        "--preprocessing-mode",
+        choices=["retrospective", "causal"],
+        default=None,
+        help="Override the preprocessing mode for an isolated experiment.",
     )
     args = parser.parse_args()
 
@@ -94,6 +101,12 @@ def main():
     max_gap_seconds = preprocessing_cfg.get("max_contiguous_gap_seconds", 60)
     resampling_rule = preprocessing_cfg.get("resampling_rule", "10s")
     missing_value_strategy = preprocessing_cfg.get("missing_value_strategy", "interpolate")
+    preprocessing_mode = (
+        args.preprocessing_mode
+        or preprocessing_cfg.get("mode", "retrospective")
+    )
+    if preprocessing_mode not in {"retrospective", "causal"}:
+        raise ValueError("preprocessing mode must be 'retrospective' or 'causal'")
 
     # Resample each chronological split independently and never bridge outages.
     numeric_cols = [
@@ -106,14 +119,26 @@ def main():
     splits = {
         **splits,
         **{
-            name: prepare_time_series_split(
-                splits[name],
-                timestamp_column=timestamp_column,
-                continuous_columns=continuous_cols,
-                state_columns=state_cols,
-                max_gap_seconds=max_gap_seconds,
-                resampling_rule=resampling_rule,
-                missing_value_strategy=missing_value_strategy,
+            name: (
+                prepare_causal_time_series_split(
+                    splits[name],
+                    timestamp_column=timestamp_column,
+                    continuous_columns=continuous_cols,
+                    state_columns=state_cols,
+                    max_gap_seconds=max_gap_seconds,
+                    resampling_rule=resampling_rule,
+                    missing_value_strategy=missing_value_strategy,
+                )
+                if preprocessing_mode == "causal"
+                else prepare_time_series_split(
+                    splits[name],
+                    timestamp_column=timestamp_column,
+                    continuous_columns=continuous_cols,
+                    state_columns=state_cols,
+                    max_gap_seconds=max_gap_seconds,
+                    resampling_rule=resampling_rule,
+                    missing_value_strategy=missing_value_strategy,
+                )
             )
             for name in ("train", "validation", "test")
         },
@@ -180,6 +205,7 @@ def main():
             "raw_test_start": split_ts.get("test_start"),
         },
         "preprocessing": {
+            "mode": preprocessing_mode,
             "resampling_rule": resampling_rule,
             "max_contiguous_gap_seconds": max_gap_seconds,
             "missing_value_strategy": missing_value_strategy,

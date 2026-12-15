@@ -306,6 +306,165 @@ def prepare_time_series_split(
     return pd.concat(prepared_segments, ignore_index=True)
 
 
+def prepare_causal_time_series_split(
+    df: pd.DataFrame,
+    *,
+    timestamp_column: str = "timestamp",
+    continuous_columns: Sequence[str],
+    state_columns: Sequence[str],
+    max_gap_seconds: float | None = 60.0,
+    resampling_rule: str | None = "10s",
+    missing_value_strategy: str = "interpolate",
+) -> pd.DataFrame:
+    """Prepare a recording-gap-aware split using only currently available observations.
+
+    This mode is for causal/offline-simulation preprocessing. At each resampled
+    timestamp it carries forward the latest observation at or before that time.
+    It never averages a bin that contains future observations or interpolates
+    across a major recording gap.
+    """
+    if timestamp_column not in df.columns:
+        raise ValueError(f"Missing timestamp column: {timestamp_column}")
+    if max_gap_seconds is not None and max_gap_seconds <= 0:
+        raise ValueError("max_gap_seconds must be positive or None")
+    if missing_value_strategy not in {"error", "interpolate"}:
+        raise ValueError("missing_value_strategy must be 'error' or 'interpolate'")
+
+    result = df.copy()
+    result[timestamp_column] = pd.to_datetime(
+        result[timestamp_column],
+        errors="raise",
+    )
+    result = result.sort_values(timestamp_column).reset_index(drop=True)
+    if result[timestamp_column].isna().any():
+        raise ValueError("Timestamp column contains missing values")
+    if result.empty:
+        return result
+
+    continuous = [col for col in continuous_columns if col in result.columns]
+    states = [col for col in state_columns if col in result.columns]
+    known_features = set(continuous) | set(states) | {timestamp_column}
+    other_columns = [col for col in result.columns if col not in known_features]
+
+    timestamps = result[timestamp_column]
+    if max_gap_seconds is None:
+        segment_ids = np.zeros(len(result), dtype=int)
+    else:
+        gap_seconds = timestamps.diff().dt.total_seconds()
+        segment_ids = gap_seconds.gt(max_gap_seconds).cumsum().to_numpy()
+
+    prepared_segments: list[pd.DataFrame] = []
+    for _, segment in result.groupby(segment_ids, sort=False):
+        segment = segment.sort_values(timestamp_column).copy()
+        if segment[timestamp_column].duplicated().any():
+            aggregated = segment[[timestamp_column]].drop_duplicates(
+                timestamp_column,
+                keep="last",
+            ).copy()
+            for column in continuous:
+                duplicate_values = (
+                    segment.groupby(timestamp_column, sort=True)[column]
+                    .mean()
+                    .rename(column)
+                    .reset_index()
+                )
+                aggregated = pd.merge(
+                    aggregated,
+                    duplicate_values,
+                    on=timestamp_column,
+                    how="left",
+                    validate="one_to_one",
+                )
+            for column in states + other_columns:
+                duplicate_values = (
+                    segment.groupby(timestamp_column, sort=True)[column]
+                    .last()
+                    .rename(column)
+                    .reset_index()
+                )
+                aggregated = pd.merge(
+                    aggregated,
+                    duplicate_values,
+                    on=timestamp_column,
+                    how="left",
+                    validate="one_to_one",
+                )
+            segment = aggregated.sort_values(timestamp_column).reset_index(drop=True)
+
+        if resampling_rule:
+            frequency = pd.tseries.frequencies.to_offset(resampling_rule)
+            frequency_delta = pd.Timedelta(frequency)
+            if frequency_delta <= pd.Timedelta(0):
+                raise ValueError("resampling_rule must resolve to a positive duration")
+
+            grid = pd.DataFrame({
+                timestamp_column: pd.date_range(
+                    start=segment[timestamp_column].min(),
+                    end=segment[timestamp_column].max(),
+                    freq=resampling_rule,
+                )
+            })
+        else:
+            grid = segment[[timestamp_column]].drop_duplicates(
+                timestamp_column,
+                keep="last",
+            ).copy()
+
+        prepared = grid.copy()
+        for column in continuous + states + other_columns:
+            observations = segment[[timestamp_column, column]].dropna(
+                subset=[timestamp_column, column]
+            )
+            if observations.empty:
+                prepared[column] = np.nan
+                continue
+
+            observations = observations.sort_values(timestamp_column)
+            if resampling_rule:
+                observations = observations.drop_duplicates(
+                    timestamp_column,
+                    keep="last",
+                )
+                prepared = pd.merge_asof(
+                    prepared.sort_values(timestamp_column),
+                    observations,
+                    on=timestamp_column,
+                    direction="backward",
+                    allow_exact_matches=True,
+                )
+            else:
+                duplicate_values = observations.groupby(
+                    timestamp_column,
+                    sort=True,
+                )[column].last().rename(column).reset_index()
+                prepared = pd.merge(
+                    prepared,
+                    duplicate_values,
+                    on=timestamp_column,
+                    how="left",
+                    validate="one_to_one",
+                )
+
+        if missing_value_strategy == "interpolate":
+            fill_columns = continuous + states + other_columns
+            if fill_columns:
+                prepared.loc[:, fill_columns] = prepared[fill_columns].ffill()
+
+        if prepared.isna().any().any():
+            missing = prepared.isna().sum()
+            missing = {col: int(count) for col, count in missing.items() if count > 0}
+            raise ValueError(
+                "Missing values remain after applying missing_value_strategy "
+                f"{missing_value_strategy!r}: {missing}"
+            )
+
+        prepared_segments.append(prepared)
+
+    if not prepared_segments:
+        return result
+    return pd.concat(prepared_segments, ignore_index=True)
+
+
 class TrainOnlyScaler:
     """A simple wrapper around sklearn scalers that enforces train-only fitting.
 
@@ -415,6 +574,7 @@ __all__ = [
     "chronological_split",
     "timestamp_split",
     "prepare_time_series_split",
+    "prepare_causal_time_series_split",
     "TrainOnlyScaler",
     "scale_splits",
     "save_preprocessing_summary",
