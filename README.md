@@ -13,6 +13,20 @@ Build a reproducible end-to-end system that:
 
 Target methods include Isolation Forest and an LSTM autoencoder, with evaluation, thresholding, and event grouping layered on top.
 
+## Milestone 2 technical checkpoint
+
+| Submission item | Status | Evidence |
+|---|---|---|
+| Data preprocessing | Complete | [Preprocessing implementation](src/data/preprocessing.py), [preprocessing command](scripts/run_preprocessing.py) |
+| Exploratory data analysis | Complete | [EDA findings](docs/eda_findings.md), [reproduction script](scripts/run_eda.py) |
+| Baseline and second method | Complete | [Frozen experiment comparison](#frozen-experiment-record): Isolation Forest baseline and LSTM Autoencoder |
+| System architecture diagram | Complete | [Architecture diagram](docs/system_architecture.md) |
+| Code/system link | Complete | [GitHub repository](https://github.com/PehesaraniWKA/multivariate-sensor-anomaly-detection) |
+| Demo video (maximum 6 minutes) | **To record** | [Timed demo guide](docs/milestone2_demo.md); the video itself is not in this repository |
+
+The demo is a replay of saved experiment outputs, not a live equipment connection.
+Record and submit the video separately after following the timed guide.
+
 ## Current implementation status
 
 ### Completed
@@ -21,7 +35,7 @@ Target methods include Isolation Forest and an LSTM autoencoder, with evaluation
 
 - Poetry-managed Python 3.12 environment and dependencies
 - Repository layout (`src/`, `app/`, `configs/`, `data/`, `scripts/`, `tests/`)
-- Placeholder module stubs for models, evaluation, and dashboard
+- Model and evaluation modules, plus the Streamlit dashboard entry point
 
 **Phase 2 — MetroPT-3 data understanding**
 
@@ -56,8 +70,8 @@ LSTM windows are also prevented from crossing gaps larger than the configured
 
 - EDA CLI: `scripts/run_eda.py`
 - Notebook: `notebooks/02_eda.ipynb`
-- Figures: `results/figures/eda/` (distributions, correlation matrix, key time series)
-- Findings write-up: `results/metrics/eda_findings.md`
+- Figures are generated under `results/figures/eda/` (distributions, correlation matrix, key time series)
+- Findings write-up: `docs/eda_findings.md`
 
 **Phase 5 — Models (baselines implemented)**
 
@@ -83,7 +97,8 @@ Notes on training-data hygiene:
 - Multi-window anomaly scoring and threshold selection are implemented in `src/evaluation/thresholding.py`.
 - Point-wise detection metrics and contiguous event grouping are available in `src/evaluation/metrics.py` and `src/evaluation/event_detection.py`.
 - The end-to-end evaluation script is `scripts/evaluate_lstm.py`.
-- Streamlit dashboard analytics remain scaffold-only.
+- Historical Streamlit monitoring dashboard is implemented in
+  `app/streamlit_app.py`; it replays the frozen model outputs without retraining.
 
 ## Environment setup
 
@@ -411,12 +426,56 @@ unreported anomalies, mode changes, maintenance, or artifacts. Review raw
 context before calling them false alarms. All test-period observations here
 remain report-only and were not used to select the model or policy.
 
+### Frozen experiment record
+
+Model tuning is paused. The dashboard and report use the existing
+`mixed_scaling` artifacts; opening the dashboard does not train models or select
+thresholds.
+
+| Item | LSTM Autoencoder | Isolation Forest |
+|---|---|---|
+| Preprocessing | 15 features; seven continuous features standardized on normal training rows, eight state features preserved | Same mixed-scaling data |
+| Temporal scoring | 60-row windows, stride 6, 60-second source-gap limit | Mean row score over the same 60-row windows, stride 6 |
+| Model settings | Hidden 64, latent 16, one layer, dropout 0; Adam, learning rate 0.001, batch 64, seed 42; best epoch 9, stopped at 17 | 200 trees, automatic contamination and max-sample settings, seed 42; fit on 873,459 normal training rows |
+| Frozen threshold | Normal-validation p99: 0.235773 | Normal-validation p99: 0.603086 |
+| Alarm policy | One hit, bridge one normal window, cooldown 0 min | One hit, bridge one normal window, cooldown 5 min |
+| Validation result | 1.96 outside-failure alarm events/day; point recall 0.67%; event recall 1.00 | 3.19 outside-failure alarm events/day; point recall 1.00; point F1 0.895; event recall 1.00 |
+| Held-out test (report only) | 9.38 outside-failure alarm events/day; point recall 0.659; point F1 0.119; event recall 1.00 | 0.45 outside-failure alarm events/day; point recall 0.697; point F1 0.373; event recall 1.00 |
+
+Validation selected the policies under the provisional limit of five
+outside-failure alarm events per 24 hours while requiring detection of
+validation failure #3. Test observations did not select either threshold or
+policy. The test period contains only one documented failure; test event recall
+of 1.00 means only that this one labeled event was detected. The LSTM and
+Isolation Forest first-notification delays on failure #4 were -4.08 and +5.92
+minutes respectively; their test event F1 values were 0.031 and 0.250.
+Configurations, thresholds, selected policy grids, and model comparison
+outputs remain under `models/` and `results/metrics/mixed_scaling/`.
+
+### Historical monitoring dashboard
+
+Start the dashboard with:
+
+```bash
+poetry run streamlit run app/streamlit_app.py
+```
+
+The app replays saved validation/test scores and the frozen p99 policies. Its
+tabs provide summary metrics, raw sensor and anomaly-score timelines, alarm
+notification/clear/gap status, selected-event sensor profiles, and individual
+plus matched-cooldown model comparisons. The raw plots use the local
+`data/raw/MetroPT3(AirCompressor).csv`; missing inputs are reported in the app.
+It is a historical analysis tool, not a live monitoring connection, and it
+does not retrain models. Data gaps break plotted lines, unobserved alarm clears
+remain explicitly unknown, and outside-report events are not presented as
+confirmed false alarms.
+
 ```bash
 # Start TensorBoard 
 poetry run tensorboard --logdir results/tensorboard --bind_all
 # then open http://localhost:6006
 
-# Streamlit scaffold (UI only for now)
+# Launch the historical monitoring dashboard
 poetry run streamlit run app/streamlit_app.py
 ```
 
@@ -440,11 +499,13 @@ poetry run streamlit run app/streamlit_app.py
 │   └── run_eda.py
 ├── src/
 │   ├── data/                     # loader, understanding, preprocessing
-│   ├── features/                 # sequence stubs (next phases)
-│   ├── models/                   # IF / LSTM stubs (next phases)
-│   ├── evaluation/               # metrics / threshold / events stubs
+│   ├── features/                 # gap-aware sequence generation
+│   ├── models/                   # Isolation Forest and LSTM autoencoder
+│   ├── evaluation/               # metrics, thresholds, event/alarm policies
 │   └── visualization/            # EDA and understanding plots
-├── app/streamlit_app.py
+├── app/
+│   ├── streamlit_app.py
+│   └── dashboard_data.py
 ├── results/
 │   ├── figures/
 │   │   ├── data_understanding/

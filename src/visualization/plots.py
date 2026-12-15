@@ -53,8 +53,18 @@ def plot_correlation_matrix(df: pd.DataFrame, cols: Sequence[str] | None = None,
     if cols is None:
         cols = df.select_dtypes(include=[np.number]).columns.tolist()
     corr = df[list(cols)].corr()
-    fig, ax = plt.subplots(figsize=(max(6, len(cols) * 0.3), max(6, len(cols) * 0.3)))
-    sns.heatmap(corr, annot=True, fmt=".2f", cmap=cmap, ax=ax, square=True)
+    figure_size = max(10, len(cols) * 0.75)
+    fig, ax = plt.subplots(figsize=(figure_size, figure_size))
+    sns.heatmap(
+        corr,
+        annot=True,
+        annot_kws={"size": 7},
+        fmt=".2f",
+        cmap=cmap,
+        ax=ax,
+        square=True,
+    )
+    ax.tick_params(axis="both", labelsize=8)
     ax.set_title("Correlation matrix")
     return fig
 
