@@ -810,16 +810,12 @@ def main() -> None:
         "Application page",
         [
             "Overview",
-            "Historical Replay",
             "New Data Inference",
             "Event Investigation",
             "Model Comparison",
             "Methodology & Limitations",
         ],
     )
-    if page == "Historical Replay":
-        _render_historical_replay()
-        return
 
     st.title("MetroPT-3 Compressor Anomaly Monitor")
     try:
@@ -827,8 +823,8 @@ def main() -> None:
     except (ModelRegistryError, OSError, ValueError) as error:
         st.error(f"Frozen causal model registry is unavailable: {error}")
         st.info(
-            "Historical Replay remains available without the causal inference "
-            "artifacts."
+            "Check that this deployment includes the frozen causal model "
+            "metadata and artifacts."
         )
         return
 

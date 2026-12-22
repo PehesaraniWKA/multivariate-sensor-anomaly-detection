@@ -9,7 +9,7 @@ from inference.registry import ModelRegistryError, load_inference_registry
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def test_dashboard_navigation_exposes_inference_and_preserves_replay():
+def test_dashboard_navigation_hides_historical_replay_and_exposes_inference():
     try:
         load_inference_registry(ROOT)
     except (ModelRegistryError, OSError, ValueError) as error:
@@ -21,7 +21,6 @@ def test_dashboard_navigation_exposes_inference_and_preserves_replay():
     assert not app.exception
     assert app.sidebar.radio[0].options == [
         "Overview",
-        "Historical Replay",
         "New Data Inference",
         "Event Investigation",
         "Model Comparison",
@@ -42,7 +41,3 @@ def test_dashboard_navigation_exposes_inference_and_preserves_replay():
     ):
         app.sidebar.radio[0].set_value(page).run(timeout=60)
         assert not app.exception
-
-    app.sidebar.radio[0].set_value("Historical Replay").run(timeout=60)
-    assert not app.exception
-    assert any(item.value == "Replay controls" for item in app.sidebar.header)
