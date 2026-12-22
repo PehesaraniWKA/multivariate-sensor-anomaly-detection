@@ -85,6 +85,27 @@ def _role_label(role: str) -> str:
     }.get(role, role.replace("_", " ").title())
 
 
+def _render_registry_cards(
+    registry: dict[str, InferenceModelSpec],
+    *,
+    include_protocol: bool,
+) -> None:
+    for spec in registry.values():
+        with st.container(border=True):
+            heading = st.columns([3, 1])
+            heading[0].markdown(f"**{spec.display_name}**")
+            heading[1].caption(_role_label(spec.role))
+            facts = st.columns(3)
+            facts[0].caption(f"Version: `{spec.version}`")
+            facts[1].caption(f"Training data: `{spec.training_dataset_version}`")
+            facts[2].caption(f"Features: {len(spec.raw_feature_schema)} sensors")
+            if include_protocol:
+                st.markdown("**Evaluation protocol**")
+                st.write(spec.evaluation_protocol)
+            st.markdown("**Known limitations**")
+            st.write(spec.known_limitations)
+
+
 def _insert_plot_gaps(
     timestamps: pd.Series,
     values: pd.Series | np.ndarray,
@@ -307,21 +328,7 @@ def render_overview(registry: dict[str, InferenceModelSpec]) -> None:
         f"{boundaries['test_end']}"
     )
     st.subheader("Available frozen models")
-    st.dataframe(
-        pd.DataFrame([
-            {
-                "Model": spec.display_name,
-                "Role": _role_label(spec.role),
-                "Version": spec.version,
-                "Threshold": spec.threshold,
-                "Features": len(spec.raw_feature_schema),
-                "Limitations": spec.known_limitations,
-            }
-            for spec in registry.values()
-        ]),
-        hide_index=True,
-        width="stretch",
-    )
+    _render_registry_cards(registry, include_protocol=False)
     st.info(
         "This application processes uploaded CSV files offline. It does not "
         "connect to compressor equipment, provide real-time monitoring, or "
@@ -439,7 +446,61 @@ def render_model_comparison(registry: dict[str, InferenceModelSpec]) -> None:
     except (OSError, KeyError, IndexError, ValueError) as error:
         st.error(f"Could not assemble saved model comparison: {error}")
         return
-    st.dataframe(comparison, hide_index=True, width="stretch")
+    for _, row in comparison.iterrows():
+        with st.container(border=True):
+            st.markdown(f"**{row['Model']}**")
+            score_columns = st.columns(4)
+            for column, label in zip(
+                score_columns,
+                (
+                    "Raw-threshold window F1",
+                    "Alarm-policy window F1",
+                    "Average precision (PR-AUC)",
+                    "Event F1",
+                ),
+            ):
+                value = pd.to_numeric(pd.Series([row[label]]), errors="coerce").iloc[0]
+                column.metric(label, f"{value:.3f}" if pd.notna(value) else "N/A")
+            operational_columns = st.columns(4)
+            for column, source, label, digits, suffix in (
+                (
+                    operational_columns[0],
+                    "Unmatched alarms / observed day",
+                    "Unmatched alarms / observed day",
+                    2,
+                    "",
+                ),
+                (
+                    operational_columns[1],
+                    "Failure #4 lead/delay (min)",
+                    "Failure #4 lead/delay",
+                    2,
+                    " min",
+                ),
+                (
+                    operational_columns[2],
+                    "Training seconds",
+                    "Training time",
+                    1,
+                    " s",
+                ),
+                (
+                    operational_columns[3],
+                    "Test inference seconds",
+                    "Inference time",
+                    2,
+                    " s",
+                ),
+            ):
+                value = pd.to_numeric(pd.Series([row[source]]), errors="coerce").iloc[0]
+                column.metric(
+                    label,
+                    f"{value:.{digits}f}{suffix}" if pd.notna(value) else "N/A",
+                )
+            st.caption(
+                f"Window: {row['Window']} · Frozen threshold: "
+                f"{float(row['Threshold']):.6f}"
+            )
     st.caption(
         "Raw-threshold window F1 uses individual score decisions. Alarm-policy "
         "window F1 uses the matched persistence, bridging, cooldown, and gap rules. "
@@ -471,11 +532,81 @@ def render_model_comparison(registry: dict[str, InferenceModelSpec]) -> None:
     test_comparison = causal_vs_retrospective.loc[
         causal_vs_retrospective["split"].eq("test")
     ]
-    st.dataframe(
-        test_comparison[available],
-        hide_index=True,
-        width="stretch",
+    test_comparison = test_comparison[available].rename(columns={
+        "model": "Model",
+        "common_timestamp_count": "Common windows",
+        "causal_window_f1": "Causal window F1",
+        "retrospective_window_f1": "Retrospective window F1",
+        "causal_pr_auc": "Causal average precision",
+        "retrospective_pr_auc": "Retrospective average precision",
+        "causal_event_f1": "Causal event F1",
+        "retrospective_event_f1": "Retrospective event F1",
+        "causal_unmatched_alarm_events_per_observed_day": "Causal alarms/day",
+        "retrospective_unmatched_alarm_events_per_observed_day": "Retrospective alarms/day",
+    })
+    window_tab, event_tab = st.tabs(
+        ["Window-level metrics", "Event metrics and alarm burden"]
     )
+    with window_tab:
+        window_columns = [
+            "Model",
+            "Common windows",
+            "Causal window F1",
+            "Retrospective window F1",
+            "Causal average precision",
+            "Retrospective average precision",
+        ]
+        st.dataframe(
+            test_comparison[window_columns],
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "Model": st.column_config.TextColumn(width="large"),
+                "Common windows": st.column_config.NumberColumn(
+                    width="small", format="%d"
+                ),
+                "Causal window F1": st.column_config.NumberColumn(
+                    width="small", format="%.3f"
+                ),
+                "Retrospective window F1": st.column_config.NumberColumn(
+                    width="small", format="%.3f"
+                ),
+                "Causal average precision": st.column_config.NumberColumn(
+                    width="medium", format="%.3f"
+                ),
+                "Retrospective average precision": st.column_config.NumberColumn(
+                    width="medium", format="%.3f"
+                ),
+            },
+        )
+    with event_tab:
+        event_columns = [
+            "Model",
+            "Causal event F1",
+            "Retrospective event F1",
+            "Causal alarms/day",
+            "Retrospective alarms/day",
+        ]
+        st.dataframe(
+            test_comparison[event_columns],
+            hide_index=True,
+            width="stretch",
+            column_config={
+                "Model": st.column_config.TextColumn(width="large"),
+                "Causal event F1": st.column_config.NumberColumn(
+                    width="medium", format="%.3f"
+                ),
+                "Retrospective event F1": st.column_config.NumberColumn(
+                    width="medium", format="%.3f"
+                ),
+                "Causal alarms/day": st.column_config.NumberColumn(
+                    width="medium", format="%.3f"
+                ),
+                "Retrospective alarms/day": st.column_config.NumberColumn(
+                    width="medium", format="%.3f"
+                ),
+            },
+        )
 
 
 def render_methodology(registry: dict[str, InferenceModelSpec]) -> None:
@@ -515,19 +646,7 @@ deployment validation.
 """
     )
     st.subheader("Frozen registry configuration")
-    st.dataframe(
-        pd.DataFrame([
-            {
-                "Model": spec.display_name,
-                "Training dataset": spec.training_dataset_version,
-                "Evaluation protocol": spec.evaluation_protocol,
-                "Known limitations": spec.known_limitations,
-            }
-            for spec in registry.values()
-        ]),
-        hide_index=True,
-        width="stretch",
-    )
+    _render_registry_cards(registry, include_protocol=True)
 
 
 def _inference_result() -> InferenceResult | None:
@@ -629,7 +748,25 @@ def _render_inference_event(
                 .sort_values("mean_weighted_score_contribution", ascending=False)
             )
             st.subheader("LSTM reconstruction-error contributions")
-            st.dataframe(summary, hide_index=True, width="stretch")
+            summary = summary.rename(columns={
+                "sensor": "Sensor",
+                "mean_weighted_score_contribution": "Mean score contribution",
+                "mean_relative_contribution": "Mean relative contribution",
+            })
+            st.dataframe(
+                summary,
+                hide_index=True,
+                width="stretch",
+                column_config={
+                    "Sensor": st.column_config.TextColumn(width="medium"),
+                    "Mean score contribution": st.column_config.NumberColumn(
+                        width="large", format="%.6f"
+                    ),
+                    "Mean relative contribution": st.column_config.NumberColumn(
+                        width="large", format="percent"
+                    ),
+                },
+            )
             st.caption(
                 "Contributions describe model reconstruction errors in model-input "
                 "space. They are associations, not physical fault causes."
@@ -786,22 +923,45 @@ def render_new_data_inference(registry: dict[str, InferenceModelSpec]) -> None:
         display_columns = [
             "event_id",
             "start_time",
-            "first_alert_time",
             "notification_time",
-            "end_time",
-            "alarm_clear_time",
             "alarm_duration_minutes",
-            "alarm_clear_observed",
-            "notification_issued",
-            "anomalous_windows",
             "max_score",
+            "notification_issued",
         ]
+        event_table = result.events[
+            [column for column in display_columns if column in result.events]
+        ].rename(columns={
+            "event_id": "Event",
+            "start_time": "Start",
+            "notification_time": "Notification",
+            "alarm_duration_minutes": "Duration (min)",
+            "max_score": "Peak score",
+            "notification_issued": "Alert issued",
+        })
         st.dataframe(
-            result.events[
-                [column for column in display_columns if column in result.events]
-            ],
+            event_table,
             hide_index=True,
             width="stretch",
+            column_config={
+                "Event": st.column_config.NumberColumn(width="small", format="%d"),
+                "Start": st.column_config.DatetimeColumn(
+                    width="medium", format="YYYY-MM-DD HH:mm"
+                ),
+                "Notification": st.column_config.DatetimeColumn(
+                    width="medium", format="YYYY-MM-DD HH:mm"
+                ),
+                "Duration (min)": st.column_config.NumberColumn(
+                    width="small", format="%.1f"
+                ),
+                "Peak score": st.column_config.NumberColumn(
+                    width="small", format="%.4f"
+                ),
+                "Alert issued": st.column_config.CheckboxColumn(width="small"),
+            },
+        )
+        st.caption(
+            "Select an event below to inspect full timestamps, alarm-clear "
+            "status, threshold context, and the associated sensor timeline."
         )
         _render_inference_event(result, spec)
 
