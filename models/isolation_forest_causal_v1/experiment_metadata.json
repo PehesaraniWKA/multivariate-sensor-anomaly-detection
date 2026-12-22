@@ -1,0 +1,50 @@
+{
+  "run_name": "causal_v1",
+  "feature_columns": [
+    "TP2",
+    "TP3",
+    "H1",
+    "DV_pressure",
+    "Reservoirs",
+    "Oil_temperature",
+    "Motor_current",
+    "COMP",
+    "DV_eletric",
+    "Towers",
+    "MPG",
+    "LPS",
+    "Pressure_switch",
+    "Oil_level",
+    "Caudal_impulses"
+  ],
+  "compute_resources": {
+    "device": "cpu",
+    "cpu_count": 8,
+    "platform": "Windows-11-10.0.26300-SP0"
+  },
+  "scaling_method": "continuous_only",
+  "training_rows_total": 884399,
+  "training_rows_normal": 873459,
+  "documented_failure_rows_excluded_from_fit": 10940,
+  "window_size": 60,
+  "stride": 6,
+  "max_gap_seconds": 60.0,
+  "window_score_aggregation": "mean row anomaly score",
+  "normal_validation_percentiles": [
+    95.0,
+    97.0,
+    99.0
+  ],
+  "validation_unmatched_alarm_budget_per_24h": 5.0,
+  "selected_policy": {
+    "normal_validation_percentile": 99.0,
+    "threshold": 0.6046189294547877,
+    "min_anomalous_windows": 1,
+    "bridge_normal_windows": 1,
+    "cooldown_minutes": 5.0
+  },
+  "test_used_for_policy_selection": false,
+  "fit_seconds": 2.2248968000058085,
+  "validation_scoring_seconds": 2.9934544999996433,
+  "test_scoring_seconds": 2.9240919000003487
+}

@@ -1,0 +1,149 @@
+{
+  "batch_size": 64,
+  "best_epoch": 10,
+  "best_validation_loss": 0.023088550123088445,
+  "checkpoint_every": 1,
+  "checkpoint_path": "C:\\Users\\DELL\\OneDrive\\Documents\\multivariate-sensor-anomaly-detection\\models\\lstm_autoencoder_causal_weighted_v1",
+  "compute_resources": {
+    "cpu_count": 8,
+    "cuda_available": false,
+    "device": "cpu",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "torch_version": "2.14.0+cpu"
+  },
+  "device": "cpu",
+  "dropout": 0.0,
+  "eligible_failure_free_validation_windows": 43434,
+  "eligible_training_windows": 143805,
+  "epochs": 100,
+  "exclude_documented_failures": true,
+  "feature_columns": [
+    "TP2",
+    "TP3",
+    "H1",
+    "DV_pressure",
+    "Reservoirs",
+    "Oil_temperature",
+    "Motor_current",
+    "COMP",
+    "DV_eletric",
+    "Towers",
+    "MPG",
+    "LPS",
+    "Pressure_switch",
+    "Oil_level",
+    "Caudal_impulses"
+  ],
+  "feature_weight_formula": "Inverse eligible-training mean squared residual per sensor, normalized to the across-sensor mean, then proportionally scaled and clipped to [0.5, 2.0] so weights have mean exactly one.",
+  "feature_weight_max": 2.0,
+  "feature_weight_min": 0.5,
+  "feature_weight_source": "Original causal LSTM residuals on failure-excluded eligible training windows only.",
+  "feature_weights": [
+    0.5,
+    0.6788698154394947,
+    0.5194642275878604,
+    0.5,
+    0.6771232083476789,
+    0.9928391152304863,
+    0.6387339286442507,
+    0.9543261693000761,
+    2.0,
+    0.5,
+    1.2104879562617137,
+    2.0,
+    0.9773039839549938,
+    1.31311583209509,
+    1.5377357631383528
+  ],
+  "final_training_loss": 0.011355061281217958,
+  "hidden_dim": 64,
+  "input_dim": 15,
+  "latent_dim": 16,
+  "learning_rate": 0.001,
+  "loss": "bounded_training_error_weighted_mse",
+  "max_gap_seconds": 60,
+  "num_layers": 1,
+  "optimizer": "adam",
+  "patience": 8,
+  "preprocessing_settings": {
+    "configured_missing_value_strategy": "interpolate",
+    "exclude_documented_failures_from_training": true,
+    "failure_rows_excluded_from_scaler_fit": 10940,
+    "max_contiguous_gap_seconds": 60,
+    "missing_value_strategy": "forward_fill_within_recording_segment",
+    "mode": "causal",
+    "resampling_rule": "10s",
+    "scaled_features": [
+      "TP2",
+      "TP3",
+      "H1",
+      "DV_pressure",
+      "Reservoirs",
+      "Oil_temperature",
+      "Motor_current"
+    ],
+    "scaler_fit_on_normal_training_rows": true,
+    "scaler_parameters": {
+      "DV_pressure": {
+        "mean": 0.04035659372678087,
+        "scale": 0.3292306868498118
+      },
+      "H1": {
+        "mean": 7.833352585524908,
+        "scale": 3.046715230206929
+      },
+      "Motor_current": {
+        "mean": 1.7556325998129276,
+        "scale": 2.232344599405117
+      },
+      "Oil_temperature": {
+        "mean": 60.05865272439805,
+        "scale": 6.37230578157616
+      },
+      "Reservoirs": {
+        "mean": 8.985608748664792,
+        "scale": 0.6284351091808992
+      },
+      "TP2": {
+        "mean": 1.1015676408394677,
+        "scale": 2.9824736203960853
+      },
+      "TP3": {
+        "mean": 8.984995433099893,
+        "scale": 0.629188896244656
+      }
+    },
+    "scaling_method": "continuous_only",
+    "state_features": [
+      "COMP",
+      "DV_eletric",
+      "Towers",
+      "MPG",
+      "LPS",
+      "Pressure_switch",
+      "Oil_level",
+      "Caudal_impulses"
+    ],
+    "unscaled_state_features": [
+      "COMP",
+      "DV_eletric",
+      "Towers",
+      "MPG",
+      "LPS",
+      "Pressure_switch",
+      "Oil_level",
+      "Caudal_impulses"
+    ]
+  },
+  "random_state": 42,
+  "run_name": "causal_weighted_v1",
+  "save_all_checkpoints": false,
+  "scaling_method": "continuous_only",
+  "stride": 6,
+  "tensorboard_log_graph": false,
+  "tensorboard_logdir": null,
+  "training_seconds": 1603.714098299999,
+  "validation_excludes_documented_failures": true,
+  "validation_score_windows_include_documented_failures": true,
+  "window_size": 60
+}

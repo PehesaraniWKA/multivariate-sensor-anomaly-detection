@@ -1,0 +1,158 @@
+{
+  "dataset_source": "C:\\Users\\DELL\\OneDrive\\Documents\\multivariate-sensor-anomaly-detection\\data\\raw\\MetroPT3(AirCompressor).csv",
+  "timestamp_semantics": "Each processed timestamp is the simulated data-availability time. Feature values use only raw observations at or before that timestamp; carry-forward never crosses a configured recording gap.",
+  "split_strategy": "timestamp",
+  "split_boundaries": {
+    "train_start": "2020-02-01 00:00:00",
+    "train_end": "2020-06-04 23:59:49",
+    "validation_start": "2020-06-05 00:00:02",
+    "validation_end": "2020-07-14 23:59:55",
+    "test_start": "2020-07-15 00:00:05",
+    "test_end": "2020-09-01 03:59:44",
+    "raw_train_end": "2020-06-04 23:59:52",
+    "raw_validation_end": "2020-07-14 23:59:55",
+    "raw_test_start": "2020-07-15 00:00:05"
+  },
+  "raw_observation_count": 1516948,
+  "processed_observation_count": 1514495,
+  "window_policy": {
+    "window_size": 60,
+    "stride": 6,
+    "recording_gap_break_seconds": 60.0,
+    "max_contiguous_gap_seconds": 60
+  },
+  "split_statistics": {
+    "train": {
+      "raw_observations": 887178,
+      "processed_observations": 884399,
+      "date_start": "2020-02-01 00:00:00",
+      "date_end": "2020-06-04 23:59:49",
+      "raw_missing_cells": 0,
+      "missing_expected_observations_within_recordings": 14,
+      "recording_gaps_over_threshold": 191,
+      "processed_recording_gaps_over_threshold": 191,
+      "forward_carried_grid_rows": 795564,
+      "forward_carried_feature_cells": 11933460,
+      "training_observations_excluded_for_documented_failures": 10940,
+      "eligible_windows": 143805,
+      "candidate_windows": 147390,
+      "eligible_window_coverage": 0.9881131691430898,
+      "observed_interval_coverage": 0.8187110190575194,
+      "window_size": 60,
+      "stride": 6,
+      "eligible_score_windows": 145638,
+      "eligible_training_windows": 143805,
+      "eligible_training_window_coverage": 0.9756767759006717
+    },
+    "validation": {
+      "raw_observations": 278650,
+      "processed_observations": 281136,
+      "date_start": "2020-06-05 00:00:02",
+      "date_end": "2020-07-14 23:59:55",
+      "raw_missing_cells": 0,
+      "missing_expected_observations_within_recordings": 9,
+      "recording_gaps_over_threshold": 61,
+      "processed_recording_gaps_over_threshold": 61,
+      "forward_carried_grid_rows": 253286,
+      "forward_carried_feature_cells": 3799290,
+      "training_observations_excluded_for_documented_failures": 0,
+      "eligible_windows": 46274,
+      "candidate_windows": 46847,
+      "eligible_window_coverage": 0.9877686938331163,
+      "observed_interval_coverage": 0.8132944713719038,
+      "window_size": 60,
+      "stride": 6,
+      "eligible_score_windows": 46274
+    },
+    "test": {
+      "raw_observations": 351120,
+      "processed_observations": 348960,
+      "date_start": "2020-07-15 00:00:05",
+      "date_end": "2020-09-01 03:59:44",
+      "raw_missing_cells": 0,
+      "missing_expected_observations_within_recordings": 13,
+      "recording_gaps_over_threshold": 79,
+      "processed_recording_gaps_over_threshold": 79,
+      "forward_carried_grid_rows": 313715,
+      "forward_carried_feature_cells": 4705725,
+      "training_observations_excluded_for_documented_failures": 0,
+      "eligible_windows": 57414,
+      "candidate_windows": 58151,
+      "eligible_window_coverage": 0.9873260992932194,
+      "observed_interval_coverage": 0.8383356413515158,
+      "window_size": 60,
+      "stride": 6,
+      "eligible_score_windows": 57414
+    }
+  },
+  "scaling": {
+    "mode": "causal",
+    "resampling_rule": "10s",
+    "max_contiguous_gap_seconds": 60,
+    "missing_value_strategy": "forward_fill_within_recording_segment",
+    "scaling_method": "continuous_only",
+    "scaled_features": [
+      "TP2",
+      "TP3",
+      "H1",
+      "DV_pressure",
+      "Reservoirs",
+      "Oil_temperature",
+      "Motor_current"
+    ],
+    "unscaled_state_features": [
+      "COMP",
+      "DV_eletric",
+      "Towers",
+      "MPG",
+      "LPS",
+      "Pressure_switch",
+      "Oil_level",
+      "Caudal_impulses"
+    ],
+    "scaler_parameters": {
+      "TP2": {
+        "mean": 1.1015676408394677,
+        "scale": 2.9824736203960853
+      },
+      "TP3": {
+        "mean": 8.984995433099893,
+        "scale": 0.629188896244656
+      },
+      "H1": {
+        "mean": 7.833352585524908,
+        "scale": 3.046715230206929
+      },
+      "DV_pressure": {
+        "mean": 0.04035659372678087,
+        "scale": 0.3292306868498118
+      },
+      "Reservoirs": {
+        "mean": 8.985608748664792,
+        "scale": 0.6284351091808992
+      },
+      "Oil_temperature": {
+        "mean": 60.05865272439805,
+        "scale": 6.37230578157616
+      },
+      "Motor_current": {
+        "mean": 1.7556325998129276,
+        "scale": 2.232344599405117
+      }
+    },
+    "exclude_documented_failures_from_training": true,
+    "scaler_fit_on_normal_training_rows": true,
+    "failure_rows_excluded_from_scaler_fit": 10940,
+    "state_features": [
+      "COMP",
+      "DV_eletric",
+      "Towers",
+      "MPG",
+      "LPS",
+      "Pressure_switch",
+      "Oil_level",
+      "Caudal_impulses"
+    ],
+    "configured_missing_value_strategy": "interpolate"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "model_name": "Isolation Forest",
+  "selection_source": "validation",
+  "test_used_for_policy_selection": false,
+  "normal_validation_percentile": 99.0,
+  "threshold": 0.6046189294547877,
+  "min_anomalous_windows": 1,
+  "bridge_normal_windows": 1,
+  "cooldown_minutes": 5.0
+}
