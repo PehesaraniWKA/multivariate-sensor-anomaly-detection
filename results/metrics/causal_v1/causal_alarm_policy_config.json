@@ -1,0 +1,24 @@
+{
+  "threshold_calibration": {
+    "method": "percentile",
+    "reference_percentile": 99.0,
+    "calibration_source": "eligible validation window scores outside documented failure intervals",
+    "test_scores_used_for_calibration": false,
+    "numerical_thresholds_by_model": {
+      "Isolation Forest": 0.6046189294547877,
+      "Temporal Isolation Forest": 0.6228930219603572,
+      "LSTM Autoencoder": 0.2207257097999996
+    }
+  },
+  "window_size_observations": 60,
+  "stride_observations": 6,
+  "recording_gap_break_seconds": 60.0,
+  "persistence_consecutive_anomalous_windows": 1,
+  "bridge_normal_windows": 1,
+  "cooldown_minutes": 5.0,
+  "warning_horizon_minutes": 30.0,
+  "event_matching": "alarm interval overlap for event metrics",
+  "notification_timestamp": "simulated at the window_end/data-availability timestamp of the persistence-confirming window; computational and transport latency excluded",
+  "notification_not_backdated": true,
+  "test_selection_status": "test used only for retrospective exploratory reporting"
+}

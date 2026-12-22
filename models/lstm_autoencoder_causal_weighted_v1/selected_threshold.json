@@ -1,0 +1,6 @@
+{
+  "threshold": 0.14653632044792175,
+  "percentile": 99.0,
+  "source": "failure-free eligible validation scores only",
+  "test_scores_used": false
+}

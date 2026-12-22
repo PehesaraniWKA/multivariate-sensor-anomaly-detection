@@ -1,0 +1,126 @@
+{
+  "batch_size": 64,
+  "best_epoch": 15,
+  "best_validation_loss": 0.02561262424998205,
+  "checkpoint_every": 1,
+  "checkpoint_path": "C:\\Users\\DELL\\OneDrive\\Documents\\multivariate-sensor-anomaly-detection\\models\\lstm_autoencoder_causal_v1",
+  "compute_resources": {
+    "cpu_count": 8,
+    "cuda_available": false,
+    "device": "cpu",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "torch_version": "2.14.0+cpu"
+  },
+  "device": "cpu",
+  "dropout": 0.0,
+  "epochs": 100,
+  "exclude_documented_failures": true,
+  "feature_columns": [
+    "TP2",
+    "TP3",
+    "H1",
+    "DV_pressure",
+    "Reservoirs",
+    "Oil_temperature",
+    "Motor_current",
+    "COMP",
+    "DV_eletric",
+    "Towers",
+    "MPG",
+    "LPS",
+    "Pressure_switch",
+    "Oil_level",
+    "Caudal_impulses"
+  ],
+  "final_training_loss": 0.01749671883027276,
+  "hidden_dim": 64,
+  "input_dim": 15,
+  "latent_dim": 16,
+  "learning_rate": 0.001,
+  "loss": "mse",
+  "max_gap_seconds": 60,
+  "num_layers": 1,
+  "optimizer": "adam",
+  "patience": 8,
+  "preprocessing_settings": {
+    "mode": "causal",
+    "resampling_rule": "10s",
+    "max_contiguous_gap_seconds": 60,
+    "missing_value_strategy": "forward_fill_within_recording_segment",
+    "scaling_method": "continuous_only",
+    "scaled_features": [
+      "TP2",
+      "TP3",
+      "H1",
+      "DV_pressure",
+      "Reservoirs",
+      "Oil_temperature",
+      "Motor_current"
+    ],
+    "unscaled_state_features": [
+      "COMP",
+      "DV_eletric",
+      "Towers",
+      "MPG",
+      "LPS",
+      "Pressure_switch",
+      "Oil_level",
+      "Caudal_impulses"
+    ],
+    "scaler_parameters": {
+      "TP2": {
+        "mean": 1.1015676408394677,
+        "scale": 2.9824736203960853
+      },
+      "TP3": {
+        "mean": 8.984995433099893,
+        "scale": 0.629188896244656
+      },
+      "H1": {
+        "mean": 7.833352585524908,
+        "scale": 3.046715230206929
+      },
+      "DV_pressure": {
+        "mean": 0.04035659372678087,
+        "scale": 0.3292306868498118
+      },
+      "Reservoirs": {
+        "mean": 8.985608748664792,
+        "scale": 0.6284351091808992
+      },
+      "Oil_temperature": {
+        "mean": 60.05865272439805,
+        "scale": 6.37230578157616
+      },
+      "Motor_current": {
+        "mean": 1.7556325998129276,
+        "scale": 2.232344599405117
+      }
+    },
+    "exclude_documented_failures_from_training": true,
+    "scaler_fit_on_normal_training_rows": true,
+    "failure_rows_excluded_from_scaler_fit": 10940,
+    "state_features": [
+      "COMP",
+      "DV_eletric",
+      "Towers",
+      "MPG",
+      "LPS",
+      "Pressure_switch",
+      "Oil_level",
+      "Caudal_impulses"
+    ],
+    "configured_missing_value_strategy": "interpolate"
+  },
+  "random_state": 42,
+  "run_name": "causal_v1",
+  "save_all_checkpoints": false,
+  "scaling_method": "continuous_only",
+  "stride": 6,
+  "tensorboard_log_graph": false,
+  "tensorboard_logdir": "C:\\Users\\DELL\\AppData\\Local\\Temp\\metropt_causal_v1_tensorboard",
+  "training_seconds": 2014.0158492000046,
+  "validation_excludes_documented_failures": true,
+  "validation_score_windows_include_documented_failures": true,
+  "window_size": 60
+}

@@ -1,0 +1,110 @@
+{
+  "experiment_id": "causal_v1-isolation-forest",
+  "git_commit": "3d49671",
+  "execution_time_utc": "2026-12-15T16:44:32.365814+00:00",
+  "run_name": "causal_v1",
+  "dataset_split": {
+    "train_start": "2020-02-01 00:00:00",
+    "train_end": "2020-06-04 23:59:49",
+    "validation_start": "2020-06-05 00:00:02",
+    "validation_end": "2020-07-14 23:59:55",
+    "test_start": "2020-07-15 00:00:05",
+    "test_end": "2020-09-01 03:59:44",
+    "raw_train_end": "2020-06-04 23:59:52",
+    "raw_validation_end": "2020-07-14 23:59:55",
+    "raw_test_start": "2020-07-15 00:00:05"
+  },
+  "preprocessing": {
+    "mode": "causal",
+    "resampling_rule": "10s",
+    "max_contiguous_gap_seconds": 60,
+    "missing_value_strategy": "interpolate",
+    "scaling_method": "continuous_only",
+    "scaled_features": [
+      "TP2",
+      "TP3",
+      "H1",
+      "DV_pressure",
+      "Reservoirs",
+      "Oil_temperature",
+      "Motor_current"
+    ],
+    "unscaled_state_features": [
+      "COMP",
+      "DV_eletric",
+      "Towers",
+      "MPG",
+      "LPS",
+      "Pressure_switch",
+      "Oil_level",
+      "Caudal_impulses"
+    ],
+    "scaler_parameters": {
+      "TP2": {
+        "mean": 1.1015676408394677,
+        "scale": 2.9824736203960853
+      },
+      "TP3": {
+        "mean": 8.984995433099893,
+        "scale": 0.629188896244656
+      },
+      "H1": {
+        "mean": 7.833352585524908,
+        "scale": 3.046715230206929
+      },
+      "DV_pressure": {
+        "mean": 0.04035659372678087,
+        "scale": 0.3292306868498118
+      },
+      "Reservoirs": {
+        "mean": 8.985608748664792,
+        "scale": 0.6284351091808992
+      },
+      "Oil_temperature": {
+        "mean": 60.05865272439805,
+        "scale": 6.37230578157616
+      },
+      "Motor_current": {
+        "mean": 1.7556325998129276,
+        "scale": 2.232344599405117
+      }
+    },
+    "exclude_documented_failures_from_training": true,
+    "scaler_fit_on_normal_training_rows": true,
+    "failure_rows_excluded_from_scaler_fit": 10940,
+    "state_features": [
+      "COMP",
+      "DV_eletric",
+      "Towers",
+      "MPG",
+      "LPS",
+      "Pressure_switch",
+      "Oil_level",
+      "Caudal_impulses"
+    ]
+  },
+  "model": "Isolation Forest",
+  "model_config": {
+    "isolation_forest": {
+      "n_estimators": 200,
+      "contamination": "auto",
+      "max_samples": "auto",
+      "random_state": 42,
+      "n_jobs": -1
+    }
+  },
+  "selected_policy": {
+    "normal_validation_percentile": 99.0,
+    "threshold": 0.6046189294547877,
+    "min_anomalous_windows": 1,
+    "bridge_normal_windows": 1,
+    "cooldown_minutes": 5.0
+  },
+  "test_used_for_policy_selection": false,
+  "result_locations": {
+    "comparison": "C:\\Users\\DELL\\OneDrive\\Documents\\multivariate-sensor-anomaly-detection\\results\\metrics\\causal_v1\\lstm_isolation_forest_comparison.csv",
+    "matched_comparison": "C:\\Users\\DELL\\OneDrive\\Documents\\multivariate-sensor-anomaly-detection\\results\\metrics\\causal_v1\\lstm_isolation_forest_matched_policy_comparison.csv",
+    "validation_events": "C:\\Users\\DELL\\OneDrive\\Documents\\multivariate-sensor-anomaly-detection\\results\\metrics\\causal_v1\\isolation_forest_validation_alarm_events.csv",
+    "test_events": "C:\\Users\\DELL\\OneDrive\\Documents\\multivariate-sensor-anomaly-detection\\results\\metrics\\causal_v1\\isolation_forest_test_alarm_events.csv"
+  }
+}
