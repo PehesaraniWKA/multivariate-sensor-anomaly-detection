@@ -5,8 +5,11 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import platform
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
@@ -22,6 +25,11 @@ from data.understanding import DOCUMENTED_FAILURE_REPORTS
 from data.window_dataset import filter_failure_windows, valid_window_start_indices
 from models.isolation_forest import IsolationForestBaseline
 from scripts.calibrate_lstm_thresholds import _normal_validation_thresholds
+from evaluation.experiment_registry import (
+    save_experiment_registry,
+    save_selected_policy,
+)
+from evaluation.alarm_policy import AlarmPolicyConfig
 from scripts.evaluate_lstm_alarm_policies import (
     BRIDGE_OPTIONS,
     COOLDOWN_OPTIONS_MINUTES,
@@ -30,7 +38,7 @@ from scripts.evaluate_lstm_alarm_policies import (
 )
 
 
-VALIDATION_FALSE_ALARM_BUDGET = 5.0
+VALIDATION_UNMATCHED_ALARM_BUDGET = 5.0
 CALIBRATION_PERCENTILES = (95.0, 97.0, 99.0)
 PROVISIONAL_LSTM_POLICY = {
     "normal_validation_percentile": 99.0,
@@ -122,22 +130,25 @@ def _assert_matches_lstm_windows(
 def _select_validation_policy(
     policies: pd.DataFrame,
     *,
-    false_alarm_budget: float,
+    unmatched_alarm_budget: float,
 ) -> pd.Series:
     eligible = policies.loc[
-        (policies["validation_normal_false_alarm_events_per_24h"] <= false_alarm_budget)
+        (
+            policies["validation_normal_unmatched_alarm_events_per_24h"]
+            <= unmatched_alarm_budget
+        )
         & policies["validation_failure_3_detected"]
     ]
     if eligible.empty:
         raise ValueError(
-            "No Isolation Forest policy met the validation false-alarm budget "
+            "No Isolation Forest policy met the validation unmatched-alarm budget "
             "and detected validation failure #3."
         )
     return eligible.sort_values(
         [
             "validation_point_recall",
             "validation_event_recall",
-            "validation_normal_false_alarm_events_per_24h",
+            "validation_normal_unmatched_alarm_events_per_24h",
             "normal_validation_percentile",
             "min_anomalous_windows",
         ],
@@ -163,13 +174,39 @@ def _find_policy_row(
     return matches.iloc[0]
 
 
+def _hydrate_lstm_policy_metadata(
+    policies: pd.DataFrame,
+    model_config: dict[str, object],
+    *,
+    fallback_gap_seconds: float,
+) -> tuple[pd.DataFrame, float]:
+    normalized = policies.copy()
+    for column in ("window_size", "stride"):
+        if column not in normalized:
+            normalized[column] = int(model_config[column])
+
+    if "recording_gap_break_seconds" not in normalized:
+        return normalized, fallback_gap_seconds
+
+    gap_values = pd.to_numeric(
+        normalized["recording_gap_break_seconds"],
+        errors="coerce",
+    ).dropna().unique()
+    if len(gap_values) != 1:
+        raise ValueError(
+            "LSTM policy rows must use one recording-gap break value to "
+            "support a matched comparison."
+        )
+    return normalized, float(gap_values[0])
+
+
 def _matched_policy_comparison_row(
     model_name: str,
     policy_row: pd.Series,
 ) -> dict[str, object]:
     metric_columns = (
         "threshold",
-        "validation_normal_false_alarm_events_per_24h",
+        "validation_normal_unmatched_alarm_events_per_24h",
         "validation_point_precision",
         "validation_point_recall",
         "validation_point_f1",
@@ -181,7 +218,7 @@ def _matched_policy_comparison_row(
         "test_recall",
         "test_f1",
         "test_false_positive_rate",
-        "test_false_alarm_events_per_24h",
+        "test_unmatched_alarm_events_per_24h",
         "test_event_precision",
         "test_event_recall",
         "test_event_f1",
@@ -206,6 +243,17 @@ def main() -> None:
 
     root = REPO_ROOT
     config = load_config(root / "configs" / "config.yaml")
+    alarm_policy = AlarmPolicyConfig.from_config(config)
+    global VALIDATION_UNMATCHED_ALARM_BUDGET
+    global CALIBRATION_PERCENTILES
+    global PROVISIONAL_LSTM_POLICY
+    global MATCHED_COMPARISON_POLICY
+    VALIDATION_UNMATCHED_ALARM_BUDGET = (
+        alarm_policy.validation_unmatched_alarm_budget_per_24h
+    )
+    CALIBRATION_PERCENTILES = alarm_policy.calibration_percentiles
+    PROVISIONAL_LSTM_POLICY = alarm_policy.provisional_lstm
+    MATCHED_COMPARISON_POLICY = alarm_policy.matched_comparison
     paths = resolve_experiment_paths(
         root,
         args.run_name,
@@ -223,7 +271,23 @@ def main() -> None:
     window_size = int(lstm_config["window_size"])
     stride = int(lstm_config["stride"])
     max_gap_seconds = float(lstm_config["max_gap_seconds"])
-    max_start_gap_seconds = stride * max_gap_seconds
+    lstm_policies = pd.read_csv(
+        paths.metrics_dir / "lstm_alarm_policy_comparison.csv"
+    )
+    lstm_policies, matched_gap_seconds = _hydrate_lstm_policy_metadata(
+        lstm_policies,
+        lstm_config,
+        fallback_gap_seconds=float(
+            alarm_policy.matched_comparison["recording_gap_break_seconds"]
+        ),
+    )
+    MATCHED_COMPARISON_POLICY = {
+        **MATCHED_COMPARISON_POLICY,
+        "recording_gap_break_seconds": matched_gap_seconds,
+    }
+    max_start_gap_seconds = float(
+        MATCHED_COMPARISON_POLICY["recording_gap_break_seconds"]
+    )
 
     splits = {
         name: pd.read_csv(
@@ -339,6 +403,8 @@ def main() -> None:
                     policy = {
                         "normal_validation_percentile": percentile,
                         "threshold": threshold,
+                        "window_size": window_size,
+                        "stride": stride,
                         "min_anomalous_windows": persistence,
                         "bridge_normal_windows": bridge,
                         "cooldown_minutes": cooldown,
@@ -346,8 +412,8 @@ def main() -> None:
                     }
                     metrics_rows.append({
                         **policy,
-                        "validation_normal_false_alarm_events_per_24h":
-                            validation_metrics["false_alarm_events_per_24h"],
+                        "validation_normal_unmatched_alarm_events_per_24h":
+                            validation_metrics["unmatched_alarm_events_per_24h"],
                         "validation_point_precision": validation_metrics["precision"],
                         "validation_point_recall": validation_metrics["recall"],
                         "validation_point_f1": validation_metrics["f1"],
@@ -364,8 +430,8 @@ def main() -> None:
                         "validation_event_recall": validation_metrics["event_recall"],
                         "validation_event_f1": validation_metrics["event_f1"],
                         "validation_alarm_events": validation_metrics["alarm_events"],
-                        "validation_false_alarm_events":
-                            validation_metrics["false_alarm_events"],
+                        "validation_unmatched_alarm_events":
+                            validation_metrics["unmatched_alarm_events"],
                         **{f"test_{key}": value for key, value in test_metrics.items()},
                     })
                     for events, frames in (
@@ -379,7 +445,7 @@ def main() -> None:
     metrics = pd.DataFrame(metrics_rows)
     selected_if = _select_validation_policy(
         metrics,
-        false_alarm_budget=VALIDATION_FALSE_ALARM_BUDGET,
+        unmatched_alarm_budget=VALIDATION_UNMATCHED_ALARM_BUDGET,
     )
     metrics["selected_by_validation"] = False
     selected_index = metrics.index[
@@ -394,9 +460,6 @@ def main() -> None:
     comparison_path = paths.metrics_dir / "lstm_isolation_forest_comparison.csv"
     matched_comparison_path = (
         paths.metrics_dir / "lstm_isolation_forest_matched_policy_comparison.csv"
-    )
-    lstm_policies = pd.read_csv(
-        paths.metrics_dir / "lstm_alarm_policy_comparison.csv"
     )
     selected_lstm = _find_policy_row(
         lstm_policies,
@@ -481,6 +544,11 @@ def main() -> None:
     metadata = {
         "run_name": args.run_name,
         "feature_columns": feature_columns,
+        "compute_resources": {
+            "device": "cpu",
+            "cpu_count": os.cpu_count(),
+            "platform": platform.platform(),
+        },
         "scaling_method": summary["preprocessing"]["scaling_method"],
         "training_rows_total": len(splits["train"]),
         "training_rows_normal": len(normal_train),
@@ -492,7 +560,8 @@ def main() -> None:
         "max_gap_seconds": max_gap_seconds,
         "window_score_aggregation": "mean row anomaly score",
         "normal_validation_percentiles": list(CALIBRATION_PERCENTILES),
-        "validation_false_alarm_budget_per_24h": VALIDATION_FALSE_ALARM_BUDGET,
+        "validation_unmatched_alarm_budget_per_24h":
+            VALIDATION_UNMATCHED_ALARM_BUDGET,
         "selected_policy": selected_policy,
         "test_used_for_policy_selection": False,
         "fit_seconds": fit_seconds,
@@ -502,6 +571,37 @@ def main() -> None:
     (model_dir / "experiment_metadata.json").write_text(
         json.dumps(metadata, indent=2),
         encoding="utf-8",
+    )
+    save_selected_policy(
+        model_dir,
+        model_name="Isolation Forest",
+        policy=selected_policy,
+        test_used_for_policy_selection=False,
+    )
+    save_experiment_registry(
+        model_dir,
+        experiment_id=f"{args.run_name}-isolation-forest",
+        repo_root=root,
+        manifest={
+            "execution_time_utc": datetime.now(timezone.utc).isoformat(),
+            "run_name": args.run_name,
+            "dataset_split": summary.get("split_timestamps"),
+            "preprocessing": summary.get("preprocessing"),
+            "model": "Isolation Forest",
+            "model_config": model_config,
+            "selected_policy": selected_policy,
+            "test_used_for_policy_selection": False,
+            "result_locations": {
+                "comparison": str(comparison_path),
+                "matched_comparison": str(matched_comparison_path),
+                "validation_events": str(
+                    paths.metrics_dir / "isolation_forest_validation_alarm_events.csv"
+                ),
+                "test_events": str(
+                    paths.metrics_dir / "isolation_forest_test_alarm_events.csv"
+                ),
+            },
+        },
     )
 
     print("Selected Isolation Forest policy (validation only):")
@@ -514,10 +614,10 @@ def main() -> None:
             "min_anomalous_windows",
             "bridge_normal_windows",
             "cooldown_minutes",
-            "validation_normal_false_alarm_events_per_24h",
+            "validation_normal_unmatched_alarm_events_per_24h",
             "validation_point_recall",
             "validation_event_recall",
-            "test_false_alarm_events_per_24h",
+            "test_unmatched_alarm_events_per_24h",
             "test_recall",
             "test_event_recall",
         ]

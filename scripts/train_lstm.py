@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-# scripts/train_lstm.py
 from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
+import platform
+import time
 
 import numpy as np
 import pandas as pd
@@ -63,6 +65,17 @@ window_size = int(
     )
 )
 stride = args.stride if args.stride is not None else int(lstm_settings.get("stride", 1))
+if preprocessing_settings.get("mode") == "causal":
+    matched_policy = (cfg.get("alarm_policy") or {}).get("matched_comparison") or {}
+    configured_window_size = int(matched_policy.get("window_size", window_size))
+    configured_stride = int(matched_policy.get("stride", stride))
+    if window_size != configured_window_size:
+        window_size = configured_window_size
+    if args.stride is not None and args.stride != configured_stride:
+        raise ValueError(
+            "Causal training stride must match alarm_policy.matched_comparison.stride."
+        )
+    stride = configured_stride
 max_gap_seconds = preprocessing_config.get("max_contiguous_gap_seconds", 60)
 batch_size = args.batch_size if args.batch_size is not None else int(lstm_settings.get("batch_size", 64))
 patience = args.patience if args.patience is not None else int(lstm_settings.get("patience", 8))
@@ -165,7 +178,9 @@ if args.resume is not None:
     config["resume_checkpoint"] = args.resume
 
 model = LSTMAutoencoder(config=config)
+training_started = time.perf_counter()
 model.fit(train_loader, validation_sequences=normal_val_loader, early_stopping=True)
+training_seconds = time.perf_counter() - training_started
 
 model.config.update({
     "best_epoch": model.best_epoch,
@@ -177,6 +192,14 @@ model.config.update({
     "final_training_loss": (
         float(model.history["train_loss"][-1]) if model.history["train_loss"] else None
     ),
+    "training_seconds": float(training_seconds),
+    "compute_resources": {
+        "device": str(model.device),
+        "cuda_available": bool(torch.cuda.is_available()),
+        "cpu_count": os.cpu_count(),
+        "platform": platform.platform(),
+        "torch_version": torch.__version__,
+    },
 })
 
 paths.figures_dir.mkdir(parents=True, exist_ok=True)
@@ -191,8 +214,7 @@ with torch.no_grad():
         if isinstance(batch, (list, tuple)):
             batch = batch[0]
         batch = batch.to(model.device)
-        recon = model.model(batch)
-        error = ((batch - recon) ** 2).mean(dim=(1, 2)).detach().cpu().numpy()
+        error = model.compute_reconstruction_error(batch)
         val_scores_list.append(error)
     val_scores = np.concatenate(val_scores_list, axis=0)
 

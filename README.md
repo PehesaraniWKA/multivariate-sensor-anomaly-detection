@@ -141,6 +141,11 @@ poetry run python scripts/inspect_metropt3.py
 #           scale from normal training rows, and write processed CSVs
 poetry run python scripts/run_preprocessing.py
 
+# Causal/offline-simulation preprocessing: resampled values use only observations
+# available at or before each timestamp and are never interpolated across gaps.
+# This is separate from the existing retrospective mixed-scaling experiment.
+poetry run python scripts/run_preprocessing.py --run-name causal_mixed_scaling --scaling-method continuous_only --preprocessing-mode causal
+
 # Phase 4 — generate EDA figures and findings
 poetry run python scripts/run_eda.py
 
@@ -191,6 +196,32 @@ poetry run python scripts/evaluate_isolation_forest.py --run-name mixed_scaling
 # against raw sensors, state signals, recording gaps, and one-feature perturbations.
 poetry run python scripts/audit_isolation_forest_events.py --run-name mixed_scaling
 
+# Optional separate temporal-feature Isolation Forest experiment.
+# It does not overwrite the original row-level Isolation Forest model.
+poetry run python scripts/evaluate_temporal_isolation_forest.py --run-name mixed_scaling
+
+# Causal preprocessing integration and matched causal evaluation.
+# This reads the original raw CSV, writes versioned outputs, and leaves the
+# retrospective mixed_scaling datasets/models/results unchanged.
+poetry run python scripts/run_preprocessing.py --run-name causal_v1 --scaling-method continuous_only --preprocessing-mode causal
+poetry run python scripts/train_lstm.py --run-name causal_v1 --stride 6
+poetry run python scripts/evaluate_lstm.py --run-name causal_v1
+poetry run python scripts/calibrate_lstm_thresholds.py --run-name causal_v1
+poetry run python scripts/evaluate_lstm_alarm_policies.py --run-name causal_v1
+poetry run python scripts/evaluate_temporal_isolation_forest.py --run-name causal_v1
+poetry run python scripts/evaluate_isolation_forest.py --run-name causal_v1
+poetry run python scripts/summarize_causal_experiment.py --run-name causal_v1
+
+# Causal timestamps represent when the backward-as-of values are available.
+# Imputation carries the last observation forward only within each recording
+# segment; digital features remain 0/1. Thresholds are model-specific p99 values
+# calibrated from validation windows outside documented failures. Alarm policy
+# settings, including a 60-second recording-gap break, are centralized in
+# configs/config.yaml. All test-period results are retrospective/exploratory.
+# Outputs are isolated under data/processed_causal_v1/,
+# models/*_causal_v1/, results/metrics/causal_v1/, and
+# results/figures/causal_v1/.
+
 # LSTM settings are read from configs/config.yaml. Score CSVs contain
 # window_start, window_end, and reconstruction_error columns.
 # The controlled scaling comparison does not select a threshold. Its outputs are
@@ -199,20 +230,94 @@ poetry run python scripts/audit_isolation_forest_events.py --run-name mixed_scal
 # lstm_test_events_by_threshold.csv under the run's metrics directory.
 # Test scores report performance only; they never select thresholds.
 # Event detection delay uses the first alert window's end time.
-# Alarm events break at gaps greater than stride x max_gap_seconds (360 seconds
-# for this run), and clear after bridge_normal_windows + 1 normal windows.
+# Alarm events break at the centrally configured 60-second recording-gap limit
+# for this matched run, and clear after bridge_normal_windows + 1 normal windows.
 # Cooldown suppresses repeat notifications without merging candidate events.
 # Policy results are in lstm_alarm_policy_comparison.csv,
 # lstm_validation_alarm_events.csv, and lstm_test_alarm_events.csv.
 # Point-wise alarm-active predictions begin only once the persistence requirement
 # is met; pre-trigger anomaly windows are not counted as already alarmed.
-# In event files, start_time is the first threshold hit in a candidate cluster;
-# first_alert_time is when persistence actually triggers the alarm.
+# In event files, start_time is the first threshold-hit window start;
+# notification_time is the window-end availability time when persistence confirms.
+# Notification timestamps are simulated; compute and transport latency are excluded.
 # At a split/gap boundary, an unconfirmed alarm remains active through the last
 # observed window and alarm_clear_observed is false.
 ```
 
+For the causal comparison, the warning horizon is fixed at 30 minutes as a
+predeclared operational reporting assumption, not tuned against the test period.
+It should be confirmed with maintenance-domain stakeholders before deployment.
+The executed metrics, notification-based failure analysis, policy parameters, and
+figures are recorded under `results/metrics/causal_v1/` and
+`results/figures/causal_v1/`; all test-period results are exploratory because
+that period was previously inspected.
+
+### Causal model explainability and weighted-LSTM ablation
+
+The explainability run reads the saved causal data, model scores, alarms, and
+model artifacts without changing the historical retrospective or `causal_v1`
+outputs. Reproduce the analysis and the separate weighted-loss run with:
+
+```bash
+poetry run python scripts/analyze_model_explainability.py
+poetry run python scripts/run_weighted_lstm_experiment.py
+poetry run python scripts/run_weighted_lstm_experiment.py --summarize-only
+```
+
+The `--summarize-only` option regenerates the ablation CSV and figure from the
+saved baseline and weighted-model scores without retraining. The analysis
+summary is in
+`results/metrics/model_explainability_v1/model_explainability_summary.md`.
+
+The analysis artifacts are versioned under
+`results/metrics/model_explainability_v1/` and
+`results/figures/model_explainability_v1/`. They include validation threshold
+sensitivity, exploratory test score/PR distributions, LSTM sensor error by
+failure overlap, descriptive compressor state and month, temporal-feature
+correlations, Isolation Forest single-feature sensitivity, and an exact
+failure-#4 notification case study. PR-AUC in the project means average
+precision (`average_precision_score`).
+
+On eligible causal LSTM training windows, DV_pressure accounted for 35.45% of
+the original model's mean feature reconstruction error and Towers 17.07%,
+while LPS accounted for 0.14%. These errors are in model input space: continuous
+sensors are standardized and state signals remain binary. The single weighted
+run therefore uses inverse per-feature training residuals, bounded to [0.5, 2]
+and normalized to mean one. The weights come only from the original LSTM's
+failure-excluded training windows; validation is reserved for early stopping
+and p99 threshold calibration. Architecture, seed, data splits, feature order,
+and matched alarm policy remain fixed. This is one controlled ablation, not a
+hyperparameter search.
+
+The original causal LSTM's failure-#4 warning was issued at 14:02:55, after a
+60-observation window ending at that data-availability timestamp and with the
+one-window persistence rule satisfied. The documented onset was 14:30, so the
+simulated lead was 27.08 minutes. That alarm cleared at 14:10:55 (clear
+confirmed at 14:12:55), before failure onset; it is not an alarm whose later
+interval overlap creates an apparent early warning. Inference and transport
+latency were not measured. The test period was previously inspected, so all
+new test results remain retrospective/exploratory.
+
+The weighted-loss ablation did not improve overall test performance: average
+precision decreased from 0.03522 to 0.01852, alarm-policy window F1 from 0.05195
+to 0.04735, and event F1 from 0.02909 to 0.02036. Unmatched alarms increased
+from 267 (6.697 per observed day) to 385 (9.656 per observed day); the
+denominator is the same 956.9 observed test hours for both models. Raw-threshold
+recall rose from 0.2584 to 0.2809, but raw-threshold F1 declined from 0.05585
+to 0.05425. The single documented failure-#4 warning remained within the
+configured 30-minute horizon for both models: simulated notifications at
+14:02:55 (27.08 minutes before onset) for the original LSTM and 14:04:55
+(25.08 minutes before onset) for the weighted LSTM. These sparse-label,
+previously-inspected test findings are exploratory, not evidence that the
+weighted model generalizes or is deployable. The training run took 1,603.71
+seconds on CPU (8 reported cores; PyTorch 2.14.0+cpu); peak memory was not
+recorded.
+
 ### Mixed-scaling LSTM alarm-policy findings
+
+Historical wording such as “false alarm” below means an issued event that did
+not match a documented failure interval. Since the dataset has sparse,
+incomplete labels, these are unmatched alarms, not confirmed false alarms.
 
 The frozen candidate uses the mixed-scaling run: 15 features (seven continuous
 features standardized on normal training rows; eight state features preserved),
@@ -258,8 +363,10 @@ is unknown.
 ### Alarm timestamp audit
 
 The event files distinguish candidate support from an actual notification:
-`start_time` is the first threshold hit, while `first_alert_time` is when the
-third hit satisfies persistence. For validation failure #3 (onset June 5 at
+`start_time` is the first threshold-hit window start, while `notification_time`
+is the window-end/data-availability timestamp at which persistence is satisfied.
+No notification is backdated to a window start; measured inference and transport
+latency is not included in this simulation. For validation failure #3 (onset June 5 at
 10:00), p95/p97/p99 with three hits and one-window bridging first notified at
 09:54:52, 09:56:52, and 09:57:52 respectively. Their alarm-clear times were all
 10:00:52, so the alerts remained active just after onset.
@@ -428,9 +535,11 @@ remain report-only and were not used to select the model or policy.
 
 ### Frozen experiment record
 
-Model tuning is paused. The dashboard and report use the existing
-`mixed_scaling` artifacts; opening the dashboard does not train models or select
-thresholds.
+The historical `mixed_scaling` model artifacts remain frozen. The dashboard and
+historical report continue to use them; opening the dashboard does not train
+models or select thresholds. The separate causal weighted-loss ablation is
+versioned under `models/lstm_autoencoder_causal_weighted_v1/` and
+`results/metrics/lstm_weighted_causal_v1/`.
 
 | Item | LSTM Autoencoder | Isolation Forest |
 |---|---|---|
@@ -452,7 +561,34 @@ minutes respectively; their test event F1 values were 0.031 and 0.250.
 Configurations, thresholds, selected policy grids, and model comparison
 outputs remain under `models/` and `results/metrics/mixed_scaling/`.
 
-### Historical monitoring dashboard
+### Reproducible artifacts and verification
+
+The repository distinguishes source code from large or licensed/authorized
+artifacts:
+
+- `ARTIFACT_MANIFEST.json` lists key raw, processed, model and metric artifacts
+  with versions, sizes, SHA-256 checksums and retrieval instructions.
+- `scripts/download_metropt3.py` downloads the official UCI archive and accepts
+  the raw CSV only if it matches the manifest checksum.
+- `scripts/verify_artifacts.py` reports missing or modified required artifacts
+  and never silently substitutes a replacement.
+- `EXPERIMENT_REGISTRY.json`, `METRIC_DATA_DICTIONARY.md`, and
+  `FINAL_RESULTS_VERIFIED.csv` provide the final experiment and metric
+  provenance.
+- `examples/metropt3_offline_inference_demo.csv` is a synthetic demonstration
+  file, clearly separate from the real MetroPT-3 dataset.
+
+Run:
+
+```bash
+poetry run python scripts/verify_artifacts.py
+poetry run python scripts/verify_inference_consistency.py
+```
+
+Missing model or result artifacts will produce a direct error with the required
+path. The consistency script also requires the exact raw MetroPT-3 test split.
+
+### Streamlit dashboard
 
 Start the dashboard with:
 
@@ -460,22 +596,52 @@ Start the dashboard with:
 poetry run streamlit run app/streamlit_app.py
 ```
 
-The app replays saved validation/test scores and the frozen p99 policies. Its
-tabs provide summary metrics, raw sensor and anomaly-score timelines, alarm
-notification/clear/gap status, selected-event sensor profiles, and individual
-plus matched-cooldown model comparisons. The raw plots use the local
+The **Historical Replay** page replays saved validation/test scores and frozen
+mixed-scaling policies. It retains the historical summary metrics, raw sensor
+and anomaly-score timelines, notification/clear/gap status, event profiles,
+and matched-cooldown comparisons. Raw plots use the local
 `data/raw/MetroPT3(AirCompressor).csv`; missing inputs are reported in the app.
-It is a historical analysis tool, not a live monitoring connection, and it
-does not retrain models. Data gaps break plotted lines, unobserved alarm clears
-remain explicitly unknown, and outside-report events are not presented as
-confirmed false alarms.
+
+The **New Data Inference** page accepts a raw CSV up to 200 MiB and 2,000,000
+rows. It must include `timestamp` and all 15 required features:
+`TP2`, `TP3`, `H1`, `DV_pressure`, `Reservoirs`, `Oil_temperature`,
+`Motor_current`, `COMP`, `DV_eletric`, `Towers`, `MPG`, `LPS`,
+`Pressure_switch`, `Oil_level`, and `Caudal_impulses`. Timestamps are parsed
+and sorted; duplicate timestamps are combined by averaging continuous sensors
+and taking the last binary state. Leading missing values are rejected, and
+forward-fill never crosses a recording gap. The eight state sensors
+(`COMP`, `DV_eletric`, `Towers`, `MPG`, `LPS`, `Pressure_switch`, `Oil_level`,
+`Caudal_impulses`) must contain only 0/1 values.
+
+Inference uses the saved causal-v1 preprocessing settings, training-only
+scaler parameters, frozen causal Isolation Forest, Temporal Isolation Forest,
+original LSTM, or experimental weighted LSTM, and their validation-calibrated
+thresholds. No uploaded data are used to refit a scaler, model, or threshold.
+Isolation Forest scoring is constrained to one CPU worker to avoid
+oversubscribing local machines; this changes execution parallelism, not the
+fitted model or its score definition.
+The application provides anomaly scores, alarm candidates, coverage and input
+validation diagnostics, sensor context (and LSTM reconstruction contributions
+where available), and CSV/JSON/Markdown downloads. Alarm times are **simulated**
+at the persistence-confirming window's data-availability timestamp; compute,
+transport, and actuator latency are not measured. Uploaded data are unlabeled:
+alarms are not confirmed failures, and no performance metrics are inferred for
+an upload.
+
+The **Overview**, **Event Investigation**, **Model Comparison**, and
+**Methodology & Limitations** pages expose the frozen registry, saved
+experimental results, event details, and evaluation boundaries. Test-period
+results are retrospective/exploratory because the period was previously
+inspected; unmatched alarms are not confirmed false alarms. The dashboard is
+an offline analysis/inference tool, not a live equipment connection or
+deployment validation.
 
 ```bash
 # Start TensorBoard 
 poetry run tensorboard --logdir results/tensorboard --bind_all
 # then open http://localhost:6006
 
-# Launch the historical monitoring dashboard
+# Launch the offline dashboard (historical replay and new-data inference)
 poetry run streamlit run app/streamlit_app.py
 ```
 
@@ -502,10 +668,12 @@ poetry run streamlit run app/streamlit_app.py
 │   ├── features/                 # gap-aware sequence generation
 │   ├── models/                   # Isolation Forest and LSTM autoencoder
 │   ├── evaluation/               # metrics, thresholds, event/alarm policies
+│   ├── inference/                # frozen registry, causal inference and exports
 │   └── visualization/            # EDA and understanding plots
 ├── app/
 │   ├── streamlit_app.py
-│   └── dashboard_data.py
+│   ├── dashboard_data.py
+│   └── inference_views.py
 ├── results/
 │   ├── figures/
 │   │   ├── data_understanding/

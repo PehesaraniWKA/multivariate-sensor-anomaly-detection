@@ -14,6 +14,7 @@ report that as a diagnostic signal rather than proof of root cause.
 from __future__ import annotations
 
 from pathlib import Path
+import re
 from typing import Any, Iterable, Sequence
 
 import numpy as np
@@ -34,9 +35,47 @@ def _as_timedelta(
         return value
 
     if isinstance(value, (int, float, np.integer, np.floating)):
-        return pd.Timedelta(seconds=float(value))
+        nanoseconds = int(round(float(value) * 1_000_000_000))
+        return pd.Timedelta(np.timedelta64(nanoseconds, "ns"))
 
     if isinstance(value, str):
+        match = re.fullmatch(
+            r"\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*"
+            r"(ns|us|ms|s|sec|secs|second|seconds|min|mins|minute|minutes|"
+            r"m|h|hr|hrs|hour|hours|d|day|days)\s*",
+            value,
+            flags=re.IGNORECASE,
+        )
+        if match:
+            magnitude = float(match.group(1))
+            unit = match.group(2).lower()
+            seconds_per_unit = {
+                "ns": 1e-9,
+                "us": 1e-6,
+                "ms": 1e-3,
+                "s": 1.0,
+                "sec": 1.0,
+                "secs": 1.0,
+                "second": 1.0,
+                "seconds": 1.0,
+                "m": 60.0,
+                "min": 60.0,
+                "mins": 60.0,
+                "minute": 60.0,
+                "minutes": 60.0,
+                "h": 3600.0,
+                "hr": 3600.0,
+                "hrs": 3600.0,
+                "hour": 3600.0,
+                "hours": 3600.0,
+                "d": 86400.0,
+                "day": 86400.0,
+                "days": 86400.0,
+            }
+            nanoseconds = int(
+                round(magnitude * seconds_per_unit[unit] * 1_000_000_000)
+            )
+            return pd.Timedelta(np.timedelta64(nanoseconds, "ns"))
         return pd.to_timedelta(value)
 
     raise TypeError(f"Unsupported time-like value: {value!r}")
@@ -157,8 +196,9 @@ def detect_anomaly_events(
         if scores.shape[0] != pred.shape[0]:
             raise ValueError("anomaly_scores and predictions must have the same length")
 
-    max_gap_td = _as_timedelta(max_gap, default=pd.Timedelta("0s"))
-    min_duration_td = _as_timedelta(min_duration, default=pd.Timedelta("0s"))
+    zero_duration = pd.Timedelta(np.timedelta64(0, "s"))
+    max_gap_td = _as_timedelta(max_gap, default=zero_duration)
+    min_duration_td = _as_timedelta(min_duration, default=zero_duration)
     if min_anomaly_count < 1:
         raise ValueError("min_anomaly_count must be >= 1")
 
@@ -192,7 +232,7 @@ def detect_anomaly_events(
     for start_idx, end_idx in raw_events[1:]:
         last_start, last_end = merged_events[-1]
         gap = ts.iloc[start_idx] - ts.iloc[last_end]
-        if gap <= max_gap_td and gap >= pd.Timedelta(0):
+        if gap <= max_gap_td and gap >= zero_duration:
             merged_events[-1][1] = end_idx
         else:
             merged_events.append([start_idx, end_idx])
@@ -258,8 +298,9 @@ def match_events_to_failures(
         return out
 
     failure_windows = _normalise_failure_windows(failure_windows)
-    pre_td = _as_timedelta(pre_window, default=pd.Timedelta("0s"))
-    post_td = _as_timedelta(post_window, default=pd.Timedelta("0s"))
+    zero_duration = pd.Timedelta(np.timedelta64(0, "s"))
+    pre_td = _as_timedelta(pre_window, default=zero_duration)
+    post_td = _as_timedelta(post_window, default=zero_duration)
     match_rule = match_rule.lower()
 
     if match_rule not in {"overlap", "before", "after", "overlap_or_before", "overlap_or_after"}:
@@ -336,6 +377,110 @@ def failure_window_detection_flags(
             index in detected_ids if in_range else None
         )
     return flags
+
+
+def evaluate_failure_warnings(
+    events: pd.DataFrame,
+    failure_windows: Iterable[dict[str, Any]],
+    *,
+    warning_horizon_minutes: float = 30.0,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Classify issued notifications against documented failure windows.
+
+    Returns (failure_evaluation, unmatched_alarm_events). An unmatched alarm
+    means it is outside the configured documented-failure match; it is not
+    automatically a confirmed false alarm.
+    """
+    if warning_horizon_minutes < 0:
+        raise ValueError("warning_horizon_minutes must be non-negative")
+
+    notifications = events.copy()
+    if "notification_issued" in notifications:
+        notifications = notifications.loc[
+            notifications["notification_issued"].fillna(True).astype(bool)
+        ].copy()
+    if "notification_time" in notifications:
+        notifications["first_alert_time"] = notifications["notification_time"]
+    elif "first_alert_time" not in notifications:
+        if "start_time" not in notifications:
+            raise ValueError(
+                "Alarm events require first_alert_time or start_time"
+            )
+        notifications["first_alert_time"] = notifications["start_time"]
+    notifications["first_alert_time"] = pd.to_datetime(
+        notifications["first_alert_time"],
+        errors="coerce",
+    )
+    notifications = notifications.loc[
+        notifications["first_alert_time"].notna()
+    ].copy()
+
+    horizon_nanoseconds = int(
+        round(float(warning_horizon_minutes) * 60 * 1_000_000_000)
+    )
+    horizon = pd.Timedelta(np.timedelta64(horizon_nanoseconds, "ns"))
+    failure_rows: list[dict[str, Any]] = []
+    matched_event_ids: set[Any] = set()
+
+    for index, window in enumerate(failure_windows):
+        failure_id = window.get("id", index + 1)
+        failure_start = pd.Timestamp(window["start"])
+        failure_end = pd.Timestamp(window["end"])
+        candidates = notifications.loc[
+            notifications["first_alert_time"].between(
+                failure_start - horizon,
+                failure_end,
+                inclusive="both",
+            )
+        ].copy()
+
+        if candidates.empty:
+            status = "missed"
+            notification_time = pd.NaT
+            event_id = None
+            signed_minutes = None
+        else:
+            candidates = candidates.sort_values("first_alert_time")
+            candidate = candidates.iloc[0]
+            notification_time = pd.Timestamp(candidate["first_alert_time"])
+            event_id = candidate.get("event_id")
+            if event_id is not None:
+                matched_event_ids.add(event_id)
+            signed_minutes = (
+                notification_time - failure_start
+            ).total_seconds() / 60.0
+            if notification_time < failure_start - horizon:
+                status = "outside_warning_horizon"
+            elif notification_time < failure_start:
+                status = "valid_early_warning"
+            elif notification_time <= failure_end:
+                status = "detection_during_failure"
+            else:
+                status = "outside_warning_horizon"
+
+        failure_rows.append({
+            "failure_id": failure_id,
+            "failure_start": failure_start,
+            "failure_end": failure_end,
+            "warning_horizon_minutes": warning_horizon_minutes,
+            "status": status,
+            "notification_time": notification_time,
+            "event_id": event_id,
+            "signed_warning_lead_or_detection_delay_minutes": signed_minutes,
+        })
+
+    if "event_id" in events:
+        unmatched = events.loc[
+            ~events["event_id"].isin(matched_event_ids)
+        ].copy()
+        unmatched["classification"] = "outside-documented-failure alarm"
+    else:
+        unmatched = pd.DataFrame(
+            columns=[*events.columns, "classification"],
+        )
+
+    failure_evaluation = pd.DataFrame(failure_rows)
+    return failure_evaluation, unmatched
 
 
 def save_event_table(
@@ -479,6 +624,7 @@ __all__ = [
     "group_anomaly_events",
     "match_events_to_failures",
     "failure_window_detection_flags",
+    "evaluate_failure_warnings",
     "compute_lstm_sensor_contributions",
     "isolation_forest_event_limitations",
     "save_event_table",

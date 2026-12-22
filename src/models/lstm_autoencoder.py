@@ -122,10 +122,35 @@ class LSTMAutoencoder:
             lr=float(self.config["learning_rate"]),
         )
         self.criterion = nn.MSELoss()
+        configured_weights = self.config.get("feature_weights")
+        self.feature_weights: torch.Tensor | None = None
+        if configured_weights is not None:
+            weights = np.asarray(configured_weights, dtype=np.float32)
+            if (
+                weights.ndim != 1
+                or len(weights) != int(self.config["input_dim"])
+                or not np.isfinite(weights).all()
+                or np.any(weights <= 0)
+            ):
+                raise ValueError(
+                    "feature_weights must contain one finite positive weight "
+                    "for each input feature."
+                )
+            self.feature_weights = torch.as_tensor(weights, device=self.device)
         self.history: dict[str, list[float]] = {"train_loss": [], "validation_loss": []}
         self.best_state_dict: dict[str, Any] | None = None
         self.best_epoch: int | None = None
         self.is_trained = False
+
+    def _reconstruction_loss(
+        self,
+        reconstructed: torch.Tensor,
+        target: torch.Tensor,
+    ) -> torch.Tensor:
+        if self.feature_weights is None:
+            return self.criterion(reconstructed, target)
+        squared_error = (reconstructed - target) ** 2
+        return (squared_error * self.feature_weights.view(1, 1, -1)).mean()
 
     def forward(self, x: np.ndarray | torch.Tensor) -> torch.Tensor:
         """Run a forward pass and return reconstructed sequences."""
@@ -147,12 +172,15 @@ class LSTMAutoencoder:
         For a batch of shape (n_sequences, window_size, input_dim), we compute the
         per-sequence MSE as the mean over all timesteps and features. This gives a
         single scalar anomaly score per sequence, which is the most stable
-        default for unsupervised anomaly detection.
+        default for unsupervised anomaly detection. If feature weights are
+        configured, they are applied before averaging to match the training loss.
         """
         x = X if isinstance(X, torch.Tensor) else torch.from_numpy(np.asarray(X, dtype=np.float32))
         x = x.to(self.device)
         recon = self.model(x)
         error = (x - recon) ** 2
+        if self.feature_weights is not None:
+            error = error * self.feature_weights.view(1, 1, -1)
         if reduction == "mean":
             return error.mean(dim=(1, 2)).detach().cpu().numpy()
         if reduction == "sum":
@@ -280,7 +308,7 @@ class LSTMAutoencoder:
                 if use_amp and amp is not None:
                     with amp.autocast("cuda"):
                         recon = self.model(batch)
-                        loss = self.criterion(recon, batch)
+                        loss = self._reconstruction_loss(recon, batch)
                     # scale gradients, step optimizer via scaler
                     scaler.scale(loss).backward()
                     scaler.step(self.optimizer)
@@ -289,13 +317,13 @@ class LSTMAutoencoder:
                     # fallback to legacy API
                     with torch.cuda.amp.autocast():
                         recon = self.model(batch)
-                        loss = self.criterion(recon, batch)
+                        loss = self._reconstruction_loss(recon, batch)
                     scaler.scale(loss).backward()
                     scaler.step(self.optimizer)
                     scaler.update()
                 else:
                     recon = self.model(batch)
-                    loss = self.criterion(recon, batch)
+                    loss = self._reconstruction_loss(recon, batch)
                     loss.backward()
                     self.optimizer.step()
                 train_loss += loss.item()
@@ -342,14 +370,14 @@ class LSTMAutoencoder:
                         if use_amp and amp is not None:
                             with amp.autocast("cuda"):
                                 recon = self.model(batch)
-                                loss = self.criterion(recon, batch)
+                                loss = self._reconstruction_loss(recon, batch)
                         elif use_amp:
                             with torch.cuda.amp.autocast():
                                 recon = self.model(batch)
-                                loss = self.criterion(recon, batch)
+                                loss = self._reconstruction_loss(recon, batch)
                         else:
                             recon = self.model(batch)
-                            loss = self.criterion(recon, batch)
+                            loss = self._reconstruction_loss(recon, batch)
                         val_loss += loss.item()
                         n_val_batches += 1
                 avg_val_loss = val_loss / max(1, n_val_batches)

@@ -35,6 +35,22 @@ flowchart TD
     R --> U
     S --> U
     A --> U
+
+    V["User-provided raw sensor CSV"] --> W["Upload validation<br/>schema, timestamp, numeric/state values, size and row limits"]
+    W --> X["Causal preprocessing<br/>10-second as-of resampling, within-segment forward-fill, 60-second gap boundaries"]
+    X --> Y["Frozen training scaler<br/>state features remain binary"]
+    Y --> Z{"Local causal model registry"}
+    Z --> AA["Isolation Forest"]
+    Z --> AB["Temporal Isolation Forest<br/>frozen temporal feature scaler"]
+    Z --> AC["LSTM Autoencoder"]
+    Z --> AD["Weighted LSTM<br/>experimental ablation"]
+    AA --> AE["Gap-aware windows<br/>frozen model threshold"]
+    AB --> AE
+    AC --> AE
+    AD --> AE
+    AE --> AF["Matched alarm policy<br/>notification at persistence-confirming window end"]
+    AF --> AG["Scores, alarm events,<br/>sensor contributions and provenance"]
+    AG --> U
 ```
 
 ## Evaluation boundaries
@@ -55,6 +71,16 @@ flowchart TD
 - Test metrics are report-only. The test period contains only one documented
   failure, and the reference failure intervals are incomplete; an event outside
   those intervals is not necessarily a confirmed false alarm.
-- The dashboard is an offline historical replay. It reads saved scores,
-  evaluation outputs, and local raw sensor data; it does not retrain models or
-  connect to equipment.
+- The dashboard preserves historical replay and also offers offline inference
+  for uploaded raw sensor CSVs. New-data inference uses the causal preprocessor,
+  training-fitted scalers, frozen local models and thresholds, and the matched
+  alarm policy. It does not retrain models, send uploads externally, or connect
+  to equipment. Simulated notification times exclude compute and transport
+  latency.
+- Shared alarm clustering, persistence, bridging, cooldown and
+  notification-timestamp behavior is implemented in
+  `src/evaluation/alarm_policy.py`. Evaluation scripts import this reusable
+  source function; the inference pipeline uses the same implementation.
+- Artifact integrity is enforced with `ARTIFACT_MANIFEST.json` and
+  `scripts/verify_artifacts.py`. The raw public dataset can be retrieved by
+  `scripts/download_metropt3.py`, which verifies the known raw CSV SHA-256.

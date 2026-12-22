@@ -29,6 +29,23 @@ from app.dashboard_data import (  # noqa: E402
     load_score_frame,
 )
 from data.understanding import DOCUMENTED_FAILURE_REPORTS  # noqa: E402
+from app.inference_views import (  # noqa: E402
+    render_event_investigation,
+    render_methodology,
+    render_model_comparison,
+    render_new_data_inference,
+    render_overview,
+)
+from inference.registry import (  # noqa: E402
+    InferenceModelSpec,
+    ModelRegistryError,
+    load_inference_registry,
+)
+
+
+@st.cache_resource(show_spinner=False)
+def _cached_causal_registry(root: str) -> dict[str, InferenceModelSpec]:
+    return load_inference_registry(root)
 
 
 RUN_NAME = "mixed_scaling"
@@ -516,12 +533,7 @@ def _show_comparison(
     )
 
 
-def main() -> None:
-    st.set_page_config(
-        page_title="MetroPT-3 Anomaly Monitor",
-        page_icon="📈",
-        layout="wide",
-    )
+def _render_historical_replay() -> None:
     st.title("MetroPT-3 Compressor Anomaly Monitor")
     st.caption(
         "Historical replay of frozen mixed-scaling LSTM and Isolation Forest "
@@ -786,6 +798,49 @@ def main() -> None:
             lstm_config,
             lstm_history,
         )
+
+
+def main() -> None:
+    st.set_page_config(
+        page_title="MetroPT-3 Anomaly Monitor",
+        page_icon="📈",
+        layout="wide",
+    )
+    page = st.sidebar.radio(
+        "Application page",
+        [
+            "Overview",
+            "Historical Replay",
+            "New Data Inference",
+            "Event Investigation",
+            "Model Comparison",
+            "Methodology & Limitations",
+        ],
+    )
+    if page == "Historical Replay":
+        _render_historical_replay()
+        return
+
+    st.title("MetroPT-3 Compressor Anomaly Monitor")
+    try:
+        registry = _cached_causal_registry(str(REPO_ROOT))
+    except (ModelRegistryError, OSError, ValueError) as error:
+        st.error(f"Frozen causal model registry is unavailable: {error}")
+        st.info(
+            "Historical Replay remains available without the causal inference "
+            "artifacts."
+        )
+        return
+
+    render_page = {
+        "Overview": render_overview,
+        "New Data Inference": render_new_data_inference,
+        "Event Investigation": render_event_investigation,
+        "Model Comparison": render_model_comparison,
+        "Methodology & Limitations": render_methodology,
+    }.get(page)
+    if render_page is not None:
+        render_page(registry)
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ import pytest
 
 from evaluation.event_detection import (
     detect_anomaly_events,
+    evaluate_failure_warnings,
     failure_window_detection_flags,
     match_events_to_failures,
 )
@@ -29,7 +30,7 @@ def test_detect_anomaly_events_simple_consecutive_block():
     row = events.iloc[0]
     assert row["start_time"] == timestamps[1]
     assert row["end_time"] == timestamps[3]
-    assert row["duration"] == pd.Timedelta(seconds=60)
+    assert row["duration"] == pd.Timedelta(60, unit="s")
     assert row["anomaly_count"] == 3
     assert row["max_score"] == 0.90
     assert row["mean_score"] == pytest.approx(0.80)
@@ -118,7 +119,7 @@ def test_match_events_to_failures_overlap_rule():
             "event_id": 1,
             "start_time": pd.Timestamp("2020-01-01 00:30:00"),
             "end_time": pd.Timestamp("2020-01-01 00:35:00"),
-            "duration": pd.Timedelta(minutes=5),
+            "duration": pd.Timedelta(5, unit="m"),
             "anomaly_count": 2,
             "max_score": 0.7,
             "mean_score": 0.6,
@@ -182,3 +183,79 @@ def test_plot_event_sensor_summary_handles_misaligned_scores():
 
     assert fig is not None
     assert len(fig.axes) == 2
+
+
+def test_evaluate_failure_warnings_separates_early_and_post_onset():
+    events = pd.DataFrame([
+        {
+            "event_id": 1,
+            "first_alert_time": pd.Timestamp("2020-01-01 09:50:00"),
+            "notification_issued": True,
+        },
+        {
+            "event_id": 2,
+            "first_alert_time": pd.Timestamp("2020-01-01 10:05:00"),
+            "notification_issued": True,
+        },
+        {
+            "event_id": 3,
+            "first_alert_time": pd.Timestamp("2020-01-02 12:00:00"),
+            "notification_issued": True,
+        },
+    ])
+    failures = [
+        {
+            "id": 1,
+            "start": "2020-01-01 10:00:00",
+            "end": "2020-01-01 11:00:00",
+        },
+        {
+            "id": 2,
+            "start": "2020-01-02 10:00:00",
+            "end": "2020-01-02 11:00:00",
+        },
+    ]
+
+    failure_evaluation, unmatched = evaluate_failure_warnings(
+        events,
+        failures,
+        warning_horizon_minutes=30,
+    )
+
+    assert failure_evaluation.iloc[0]["status"] == "valid_early_warning"
+    assert (
+        failure_evaluation.iloc[0][
+            "signed_warning_lead_or_detection_delay_minutes"
+        ]
+        == -10.0
+    )
+    assert failure_evaluation.iloc[1]["status"] == "missed"
+    assert set(unmatched["event_id"]) == {2, 3}
+
+
+def test_failure_warning_horizon_includes_exact_boundary_only():
+    failure = {
+        "id": "boundary",
+        "start": "2020-01-01 10:00:00",
+        "end": "2020-01-01 10:30:00",
+    }
+    events = pd.DataFrame([
+        {
+            "event_id": 1,
+            "notification_time": pd.Timestamp("2020-01-01 09:30:00"),
+            "first_alert_time": pd.Timestamp("2020-01-01 09:29:59"),
+            "notification_issued": True,
+        }
+    ])
+
+    failure_evaluation, unmatched = evaluate_failure_warnings(
+        events,
+        [failure],
+        warning_horizon_minutes=30,
+    )
+
+    assert failure_evaluation.iloc[0]["status"] == "valid_early_warning"
+    assert failure_evaluation.iloc[0]["notification_time"] == pd.Timestamp(
+        "2020-01-01 09:30:00"
+    )
+    assert unmatched.empty
