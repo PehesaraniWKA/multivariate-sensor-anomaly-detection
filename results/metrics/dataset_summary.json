@@ -1,7 +1,7 @@
 {
   "generated_at_utc": "2026-12-15T05:38:55.669567+00:00",
   "source": {
-    "path": "C:\\Users\\DELL\\OneDrive\\Documents\\multivariate-sensor-anomaly-detection\\data\\raw\\MetroPT3(AirCompressor).csv",
+    "path": "data/raw/MetroPT3(AirCompressor).csv",
     "filename": "MetroPT3(AirCompressor).csv",
     "size_bytes": 218300507,
     "size_mib": 208.188,

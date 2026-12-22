@@ -321,14 +321,18 @@ def prepare_causal_time_series_split(
     This mode is for causal/offline-simulation preprocessing. At each resampled
     timestamp it carries forward the latest observation at or before that time.
     It never averages a bin that contains future observations or interpolates
-    across a major recording gap.
+    across a major recording gap. The legacy ``interpolate`` strategy value is
+    accepted for configuration compatibility but performs causal forward-fill.
     """
     if timestamp_column not in df.columns:
         raise ValueError(f"Missing timestamp column: {timestamp_column}")
     if max_gap_seconds is not None and max_gap_seconds <= 0:
         raise ValueError("max_gap_seconds must be positive or None")
-    if missing_value_strategy not in {"error", "interpolate"}:
-        raise ValueError("missing_value_strategy must be 'error' or 'interpolate'")
+    if missing_value_strategy not in {"error", "interpolate", "forward_fill"}:
+        raise ValueError(
+            "missing_value_strategy must be 'error', 'interpolate', or "
+            "'forward_fill'"
+        )
 
     result = df.copy()
     result[timestamp_column] = pd.to_datetime(
@@ -343,6 +347,14 @@ def prepare_causal_time_series_split(
 
     continuous = [col for col in continuous_columns if col in result.columns]
     states = [col for col in state_columns if col in result.columns]
+    for column in states:
+        values = pd.to_numeric(result[column], errors="coerce").dropna()
+        if not values.isin([0, 1]).all():
+            invalid_values = values.loc[~values.isin([0, 1])].unique()[:5]
+            raise ValueError(
+                f"State feature {column!r} must contain only 0/1 values; "
+                f"found {invalid_values.tolist()}"
+            )
     known_features = set(continuous) | set(states) | {timestamp_column}
     other_columns = [col for col in result.columns if col not in known_features]
 
@@ -394,7 +406,7 @@ def prepare_causal_time_series_split(
         if resampling_rule:
             frequency = pd.tseries.frequencies.to_offset(resampling_rule)
             frequency_delta = pd.Timedelta(frequency)
-            if frequency_delta <= pd.Timedelta(0):
+            if frequency_delta <= pd.Timedelta(0, unit="s"):
                 raise ValueError("resampling_rule must resolve to a positive duration")
 
             grid = pd.DataFrame({
@@ -445,7 +457,7 @@ def prepare_causal_time_series_split(
                     validate="one_to_one",
                 )
 
-        if missing_value_strategy == "interpolate":
+        if missing_value_strategy in {"interpolate", "forward_fill"}:
             fill_columns = continuous + states + other_columns
             if fill_columns:
                 prepared.loc[:, fill_columns] = prepared[fill_columns].ffill()

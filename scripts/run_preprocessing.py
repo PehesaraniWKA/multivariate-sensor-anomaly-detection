@@ -3,6 +3,7 @@
 from pathlib import Path
 import sys
 import argparse
+import json
 
 import pandas as pd
 
@@ -24,6 +25,7 @@ try:
         DOCUMENTED_FAILURE_REPORTS,
     )
     from data.window_dataset import filter_failure_windows
+    from data.window_dataset import valid_window_start_indices
 except Exception as exc:
     print("Failed to import project modules:", exc)
     sys.exit(2)
@@ -96,6 +98,10 @@ def main():
     raw_split_sizes = {
         name: int(len(splits[name])) for name in ("train", "validation", "test")
     }
+    raw_splits = {
+        name: splits[name].copy()
+        for name in ("train", "validation", "test")
+    }
 
     preprocessing_cfg = cfg.get("preprocessing") or {}
     max_gap_seconds = preprocessing_cfg.get("max_contiguous_gap_seconds", 60)
@@ -107,6 +113,20 @@ def main():
     )
     if preprocessing_mode not in {"retrospective", "causal"}:
         raise ValueError("preprocessing mode must be 'retrospective' or 'causal'")
+    alarm_policy = cfg.get("alarm_policy") or {}
+    matched_policy = alarm_policy.get("matched_comparison") or {}
+    window_size = int(
+        matched_policy.get(
+            "window_size",
+            (cfg.get("lstm") or {}).get("window_size", 60),
+        )
+    )
+    stride = int(
+        matched_policy.get(
+            "stride",
+            (cfg.get("lstm") or {}).get("stride", 1),
+        )
+    )
 
     # Resample each chronological split independently and never bridge outages.
     numeric_cols = [
@@ -208,7 +228,13 @@ def main():
             "mode": preprocessing_mode,
             "resampling_rule": resampling_rule,
             "max_contiguous_gap_seconds": max_gap_seconds,
-            "missing_value_strategy": missing_value_strategy,
+            "missing_value_strategy": (
+                "forward_fill_within_recording_segment"
+                if preprocessing_mode == "causal"
+                and missing_value_strategy != "error"
+                else missing_value_strategy
+            ),
+            "configured_missing_value_strategy": missing_value_strategy,
             "scaling_method": scaling_method,
             "scaled_features": list(scaler_parameters),
             "unscaled_state_features": (
@@ -239,6 +265,152 @@ def main():
             )
         ),
     }
+
+    split_statistics = {}
+    resampling_seconds = (
+        pd.to_timedelta(resampling_rule).total_seconds()
+        if resampling_rule
+        else None
+    )
+    for name in split_names:
+        raw_timestamps = pd.to_datetime(raw_splits[name][timestamp_column])
+        processed_timestamps = pd.to_datetime(splits[name][timestamp_column])
+        raw_gaps = raw_timestamps.diff().dt.total_seconds().dropna()
+        processed_gaps = processed_timestamps.diff().dt.total_seconds().dropna()
+        recording_gap_count = (
+            int((raw_gaps > max_gap_seconds).sum())
+            if max_gap_seconds is not None
+            else 0
+        )
+        missing_observations = 0
+        if resampling_seconds is not None and max_gap_seconds is not None:
+            short_gaps = raw_gaps.loc[raw_gaps <= max_gap_seconds]
+            missing_observations = int(
+                sum(
+                    max(0, round(gap / resampling_seconds) - 1)
+                    for gap in short_gaps
+                )
+            )
+        raw_timestamp_set = set(raw_timestamps)
+        imputed_grid_rows = int(
+            sum(timestamp not in raw_timestamp_set for timestamp in processed_timestamps)
+        )
+        failure_excluded_rows = int(
+            len(splits[name])
+            - len(filter_failure_windows(
+                    splits[name],
+                    timestamp_column=timestamp_column,
+                    failure_windows=DOCUMENTED_FAILURE_REPORTS,
+                ))
+        ) if name == "train" and exclude_failures else 0
+        eligible_score_starts = valid_window_start_indices(
+            splits[name],
+            timestamp_column=timestamp_column,
+            window_size=window_size,
+            stride=stride,
+            max_gap_seconds=max_gap_seconds,
+        )
+        eligible_training_starts = (
+            valid_window_start_indices(
+                splits[name],
+                timestamp_column=timestamp_column,
+                window_size=window_size,
+                stride=stride,
+                max_gap_seconds=max_gap_seconds,
+                failure_windows=(
+                    DOCUMENTED_FAILURE_REPORTS if exclude_failures else None
+                ),
+            )
+            if name == "train"
+            else None
+        )
+        all_candidate_windows = (
+            max(0, (len(splits[name]) - window_size) // stride + 1)
+        )
+        interval_coverage = (
+            float(
+                processed_gaps.loc[processed_gaps <= max_gap_seconds].sum()
+                / (processed_timestamps.iloc[-1] - processed_timestamps.iloc[0]).total_seconds()
+            )
+            if len(processed_timestamps) > 1
+            and max_gap_seconds is not None
+            and (processed_timestamps.iloc[-1] > processed_timestamps.iloc[0])
+            else None
+        )
+        split_statistics[name] = {
+            "raw_observations": int(len(raw_splits[name])),
+            "processed_observations": int(len(splits[name])),
+            "date_start": str(processed_timestamps.min()),
+            "date_end": str(processed_timestamps.max()),
+            "raw_missing_cells": int(raw_splits[name].isna().sum().sum()),
+            "missing_expected_observations_within_recordings": missing_observations,
+            "recording_gaps_over_threshold": recording_gap_count,
+            "processed_recording_gaps_over_threshold": int(
+                (processed_gaps > max_gap_seconds).sum()
+            ) if max_gap_seconds is not None else 0,
+            "forward_carried_grid_rows": imputed_grid_rows,
+            "forward_carried_feature_cells": int(imputed_grid_rows * len(numeric_cols)),
+            "training_observations_excluded_for_documented_failures":
+                failure_excluded_rows,
+            "eligible_windows": int(
+                len(eligible_training_starts)
+                if eligible_training_starts is not None
+                else len(eligible_score_starts)
+            ),
+            "eligible_training_windows": (
+                int(len(eligible_training_starts))
+                if eligible_training_starts is not None
+                else None
+            ),
+            "eligible_score_windows": int(len(eligible_score_starts)),
+            "candidate_windows": int(all_candidate_windows),
+            "eligible_window_coverage": (
+                float(len(eligible_score_starts) / all_candidate_windows)
+                if all_candidate_windows
+                else 0.0
+            ),
+            "eligible_training_window_coverage": (
+                float(len(eligible_training_starts) / all_candidate_windows)
+                if eligible_training_starts is not None and all_candidate_windows
+                else None
+            ),
+            "observed_interval_coverage": interval_coverage,
+            "window_size": window_size,
+            "stride": stride,
+        }
+    summary["causal_statistics"] = split_statistics
+    summary["matched_window_policy"] = {
+        "window_size": window_size,
+        "stride": stride,
+        "recording_gap_break_seconds": float(
+            matched_policy.get("recording_gap_break_seconds", stride * 10)
+        ),
+        "max_contiguous_gap_seconds": max_gap_seconds,
+    }
+
+    if preprocessing_mode == "causal":
+        causal_metadata = {
+            "dataset_source": str(raw_path),
+            "timestamp_semantics": (
+                "Each processed timestamp is the simulated data-availability "
+                "time. Feature values use only raw observations at or before "
+                "that timestamp; carry-forward never crosses a configured "
+                "recording gap."
+            ),
+            "split_strategy": strategy,
+            "split_boundaries": summary["split_timestamps"],
+            "raw_observation_count": int(len(df_valid)),
+            "processed_observation_count": int(sum(
+                len(splits[name]) for name in split_names
+            )),
+            "window_policy": summary["matched_window_policy"],
+            "split_statistics": split_statistics,
+            "scaling": summary["preprocessing"],
+        }
+        (paths.metrics_dir / "causal_preprocessing_metadata.json").write_text(
+            json.dumps(causal_metadata, indent=2),
+            encoding="utf-8",
+        )
 
     save_preprocessing_summary(summary, paths.metrics_dir)
     print("Saved preprocessing summary to", paths.metrics_dir / "preprocessing_summary.json")

@@ -148,7 +148,10 @@ def failure_window_sensor_summary(
 ) -> pd.DataFrame:
     """Summarize sensor medians before, during, and after each failure window."""
     timestamps = pd.to_datetime(df[timestamp_column], errors="coerce")
-    context = pd.Timedelta(minutes=float(context_minutes))
+    context_nanoseconds = int(
+        round(float(context_minutes) * 60 * 1_000_000_000)
+    )
+    context = pd.Timedelta(np.timedelta64(context_nanoseconds, "ns"))
     rows: list[dict[str, object]] = []
 
     for failure in failure_windows:

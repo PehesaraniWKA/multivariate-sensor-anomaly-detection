@@ -18,6 +18,8 @@ from data.window_dataset import WindowDataset, valid_window_start_indices
 from evaluation.metrics import compute_metrics
 from evaluation.thresholding import select_threshold
 from models.lstm_autoencoder import LSTMAutoencoder
+from scripts.calibrate_lstm_thresholds import _normal_validation_thresholds
+import time
 
 
 def build_window_labels(
@@ -84,8 +86,7 @@ def score_split(
             if isinstance(batch, (list, tuple)):
                 batch = batch[0]
             batch = batch.to(model.device)
-            recon = model.model(batch)
-            error = ((batch - recon) ** 2).mean(dim=(1, 2)).detach().cpu().numpy()
+            error = model.compute_reconstruction_error(batch)
             scores.append(error)
     if not scores:
         return np.empty((0,), dtype=float), dataset
@@ -146,36 +147,67 @@ def main() -> None:
     val_df = pd.read_csv(paths.processed_dir / "validation.csv", parse_dates=["timestamp"])
     test_df = pd.read_csv(paths.processed_dir / "test.csv", parse_dates=["timestamp"])
 
+    validation_started = time.perf_counter()
     val_scores, val_dataset = score_split(model, val_df, feature_columns=feature_columns, window_size=window_size, stride=stride, batch_size=args.batch_size, max_gap_seconds=max_gap_seconds)
+    validation_scoring_seconds = time.perf_counter() - validation_started
+    test_started = time.perf_counter()
     test_scores, test_dataset = score_split(model, test_df, feature_columns=feature_columns, window_size=window_size, stride=stride, batch_size=args.batch_size, max_gap_seconds=max_gap_seconds)
+    test_scoring_seconds = time.perf_counter() - test_started
 
     val_labels = build_window_labels(val_df, window_size=window_size, stride=stride, failure_windows=DOCUMENTED_FAILURE_REPORTS, max_gap_seconds=max_gap_seconds)
     test_labels = build_window_labels(test_df, window_size=window_size, stride=stride, failure_windows=DOCUMENTED_FAILURE_REPORTS, max_gap_seconds=max_gap_seconds)
 
-    threshold_dir = paths.metrics_dir / "thresholds"
-    threshold_dir.mkdir(parents=True, exist_ok=True)
-    threshold_result = select_threshold(
-        "lstm",
-        val_scores,
-        strategy="label_aware",
-        strategy_kwargs={"num_candidates": 200},
-        validation_labels=val_labels,
-        save_dir=threshold_dir,
-        metric="f1",
-    )
+    if preprocessing_settings.get("mode") == "causal":
+        matched_policy = (cfg.get("alarm_policy") or {}).get("matched_comparison") or {}
+        percentile = float(matched_policy.get("normal_validation_percentile", 99.0))
+        val_score_frame = val_dataset.get_window_timestamps().copy()
+        val_score_frame["reconstruction_error"] = val_scores
+        thresholds, _ = _normal_validation_thresholds(
+            val_score_frame,
+            percentiles=[percentile],
+        )
+        threshold = thresholds[percentile]
+        threshold_strategy = f"failure-free validation p{percentile:g}"
+    else:
+        threshold_dir = paths.metrics_dir / "thresholds"
+        threshold_dir.mkdir(parents=True, exist_ok=True)
+        threshold_result = select_threshold(
+            "lstm",
+            val_scores,
+            strategy="label_aware",
+            strategy_kwargs={"num_candidates": 200},
+            validation_labels=val_labels,
+            save_dir=threshold_dir,
+            metric="f1",
+        )
+        threshold = threshold_result.threshold
+        threshold_strategy = threshold_result.strategy
 
-    val_preds = (val_scores >= threshold_result.threshold).astype(int)
-    test_preds = (test_scores >= threshold_result.threshold).astype(int)
+    val_preds = (val_scores >= threshold).astype(int)
+    test_preds = (test_scores >= threshold).astype(int)
 
     val_metrics = compute_metrics(val_labels, val_preds)
     test_metrics = compute_metrics(test_labels, test_preds)
 
     metrics_path = paths.metrics_dir / "lstm_evaluation_metrics.json"
     metrics = {
-        "threshold": threshold_result.threshold,
-        "threshold_strategy": threshold_result.strategy,
+        "threshold": threshold,
+        "threshold_strategy": threshold_strategy,
+        "threshold_source": (
+            "failure-free validation scores only"
+            if preprocessing_settings.get("mode") == "causal"
+            else "existing label-aware retrospective calibration"
+        ),
         "validation": val_metrics,
         "test": test_metrics,
+        "validation_scoring_seconds": validation_scoring_seconds,
+        "test_scoring_seconds": test_scoring_seconds,
+        "inference_device": str(model.device),
+        "test_evaluation_status": (
+            "retrospective_exploratory"
+            if preprocessing_settings.get("mode") == "causal"
+            else "existing_evaluation"
+        ),
     }
     metrics_path.write_text(json.dumps(metrics, indent=2), encoding="utf-8")
 
@@ -188,7 +220,7 @@ def main() -> None:
     val_score_frame.to_csv(paths.metrics_dir / "lstm_validation_scores.csv", index=False)
     test_score_frame.to_csv(paths.metrics_dir / "lstm_test_scores.csv", index=False)
 
-    print(f"Selected validation threshold: {threshold_result.threshold:.6f}")
+    print(f"Validation threshold: {threshold:.6f}")
     print(json.dumps({"validation": val_metrics, "test": test_metrics}, indent=2))
 
 

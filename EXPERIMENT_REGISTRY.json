@@ -1,0 +1,58 @@
+{
+  "registry_version": "final_submission_v1",
+  "generated_at": "2026-12-16",
+  "experiments": [
+    {
+      "experiment_id": "isolation_forest_causal_v1",
+      "status": "completed",
+      "model": "Isolation Forest",
+      "preprocessing": "causal_v1",
+      "artifact_directory": "models/isolation_forest_causal_v1",
+      "threshold_source": "models/isolation_forest_causal_v1/selected_policy.json",
+      "test_evaluation": "retrospective_exploratory",
+      "selection_data": "training_and_validation_only",
+      "test_windows": 57414
+    },
+    {
+      "experiment_id": "temporal_isolation_forest_causal_v1",
+      "status": "completed",
+      "model": "Temporal Isolation Forest",
+      "preprocessing": "causal_v1",
+      "artifact_directory": "models/temporal_isolation_forest_causal_v1",
+      "threshold_source": "models/temporal_isolation_forest_causal_v1/selected_policy.json",
+      "test_evaluation": "retrospective_exploratory",
+      "selection_data": "training_and_validation_only",
+      "test_windows": 57414
+    },
+    {
+      "experiment_id": "lstm_autoencoder_causal_v1",
+      "status": "completed",
+      "model": "LSTM Autoencoder",
+      "preprocessing": "causal_v1",
+      "artifact_directory": "models/lstm_autoencoder_causal_v1",
+      "threshold_source": "results/metrics/causal_v1/causal_alarm_policy_config.json",
+      "test_evaluation": "retrospective_exploratory",
+      "selection_data": "training_and_validation_only",
+      "test_windows": 57414
+    },
+    {
+      "experiment_id": "lstm_autoencoder_causal_weighted_v1",
+      "status": "completed_bounded_ablation",
+      "model": "Weighted LSTM",
+      "preprocessing": "causal_v1",
+      "artifact_directory": "models/lstm_autoencoder_causal_weighted_v1",
+      "threshold_source": "models/lstm_autoencoder_causal_weighted_v1/selected_threshold.json",
+      "test_evaluation": "retrospective_exploratory",
+      "selection_data": "training_and_validation_only",
+      "test_windows": 57414
+    },
+    {
+      "experiment_id": "offline_inference_consistency_v1",
+      "status": "verified",
+      "scope": "all_four_causal_models",
+      "source": "original_raw_metropt3_test_split",
+      "test_evaluation": "implementation_consistency_not_independent_holdout",
+      "report": "results/metrics/inference_validation_v1/inference_consistency_report.json"
+    }
+  ]
+}

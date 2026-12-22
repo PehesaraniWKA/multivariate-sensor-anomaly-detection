@@ -1,14 +1,19 @@
-[tool.poetry]
+[project]
 name = "capstone-sensor-anomaly-detection"
 version = "0.1.0"
 description = "End-to-end multivariate time-series anomaly detection and failure warning system for industrial equipment (CS5998 Master's capstone)."
-authors = ["Ama"]
+authors = [{ name = "Ama" }]
 readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dynamic = ["dependencies"]
+
+[tool.poetry]
 packages = [
     { include = "data", from = "src" },
     { include = "features", from = "src" },
     { include = "models", from = "src" },
     { include = "evaluation", from = "src" },
+    { include = "inference", from = "src" },
     { include = "visualization", from = "src" },
 ]
 
@@ -18,7 +23,7 @@ url = "https://download.pytorch.org/whl/cpu"
 priority = "explicit"
 
 [tool.poetry.dependencies]
-python = "^3.12"
+python = ">=3.12,<3.13"
 pandas = "^2.2.0"
 numpy = "^2.0.0"
 scipy = "^1.14.0"

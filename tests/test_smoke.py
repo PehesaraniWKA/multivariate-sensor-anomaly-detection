@@ -19,6 +19,10 @@ def test_python_package_imports():
         "evaluation.metrics",
         "evaluation.thresholding",
         "evaluation.event_detection",
+        "inference",
+        "inference.pipeline",
+        "inference.registry",
+        "inference.exports",
         "visualization",
         "visualization.plots",
     ]

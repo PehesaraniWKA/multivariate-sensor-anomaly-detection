@@ -251,6 +251,8 @@ results/metrics/*
 
 # Large data files
 *.csv
+!FINAL_RESULTS_VERIFIED.csv
+!examples/*.csv
 *.parquet
 *.h5
 *.hdf5

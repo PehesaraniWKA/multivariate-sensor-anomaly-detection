@@ -14,7 +14,7 @@ import pandas as pd
 from data.experiment_paths import resolve_experiment_paths
 from data.loader import load_config
 from data.understanding import DOCUMENTED_FAILURE_REPORTS
-from evaluation.alarm_policy import AlarmPolicyConfig
+from evaluation.alarm_policy import AlarmPolicyConfig, build_alarm_events
 from evaluation.metrics import compute_metrics
 
 
@@ -55,179 +55,7 @@ def _observed_normal_hours(
     return float(gaps[1:][valid_intervals].sum() / 3600.0)
 
 
-def _build_alarm_events(
-    scores: pd.DataFrame,
-    predictions: np.ndarray,
-    *,
-    min_anomalous_windows: int,
-    bridge_normal_windows: int,
-    cooldown_minutes: float,
-    max_start_gap_seconds: float,
-    score_column: str = "reconstruction_error",
-) -> tuple[pd.DataFrame, np.ndarray]:
-    """Cluster hits, clear after tolerated normal windows, and suppress repeat notifications."""
-    if len(scores) != len(predictions):
-        raise ValueError("Scores and predictions must have equal lengths.")
-    if min_anomalous_windows < 1:
-        raise ValueError("min_anomalous_windows must be >= 1.")
-    if bridge_normal_windows < 0:
-        raise ValueError("bridge_normal_windows must be >= 0.")
-    if cooldown_minutes < 0:
-        raise ValueError("cooldown_minutes must be >= 0.")
-
-    starts = pd.to_datetime(scores["window_start"]).reset_index(drop=True)
-    ends = pd.to_datetime(scores["window_end"]).reset_index(drop=True)
-    if score_column not in scores:
-        raise ValueError(f"Missing score column: {score_column}")
-    values = scores[score_column].to_numpy(dtype=float)
-    anomalous = np.asarray(predictions, dtype=bool)
-
-    raw_clusters: list[tuple[list[int], list[int], list[int], int | None]] = []
-    active_anomalies: list[int] = []
-    active_bridged: list[int] = []
-    pending_normal: list[int] = []
-
-    def finish_cluster(clear_index: int | None = None) -> None:
-        nonlocal active_anomalies, active_bridged, pending_normal
-        if active_anomalies:
-            raw_clusters.append((
-                active_anomalies,
-                active_bridged,
-                pending_normal,
-                clear_index,
-            ))
-        active_anomalies = []
-        active_bridged = []
-        pending_normal = []
-
-    for index, is_anomaly in enumerate(anomalous):
-        if index > 0:
-            elapsed = (starts.iloc[index] - starts.iloc[index - 1]).total_seconds()
-            if elapsed > max_start_gap_seconds:
-                finish_cluster()
-
-        if is_anomaly:
-            if active_anomalies:
-                active_bridged.extend(pending_normal)
-                pending_normal = []
-            active_anomalies.append(index)
-        elif active_anomalies:
-            pending_normal.append(index)
-            if len(pending_normal) > bridge_normal_windows:
-                finish_cluster(clear_index=index)
-    finish_cluster()
-
-    candidates: list[dict[str, object]] = []
-    for (
-        anomaly_indices,
-        bridged_indices,
-        pending_normal_indices,
-        clear_index,
-    ) in raw_clusters:
-        if len(anomaly_indices) < min_anomalous_windows:
-            continue
-        first_anomaly = anomaly_indices[0]
-        last_anomaly = anomaly_indices[-1]
-        trigger_index = anomaly_indices[min_anomalous_windows - 1]
-        active_end_index = (
-            clear_index
-            if clear_index is not None
-            else (
-                pending_normal_indices[-1]
-                if pending_normal_indices
-                else last_anomaly
-            )
-        )
-        clear_time = ends.iloc[active_end_index]
-        active_indices = list(range(trigger_index, active_end_index + 1))
-        candidates.append({
-            "start_time": starts.iloc[first_anomaly],
-            "first_alert_time": ends.iloc[trigger_index],
-            "end_time": ends.iloc[last_anomaly],
-            "alarm_clear_time": clear_time,
-            "alarm_clear_observed": clear_index is not None,
-            "last_anomaly_start": starts.iloc[last_anomaly],
-            "anomalous_windows": len(anomaly_indices),
-            "bridged_normal_windows": len(bridged_indices),
-            "max_score": float(values[anomaly_indices].max()),
-            "mean_anomaly_score": float(values[anomaly_indices].mean()),
-            "anomaly_indices": anomaly_indices,
-            "active_indices": sorted(active_indices),
-            "first_anomaly_index": first_anomaly,
-            "last_anomaly_index": last_anomaly,
-        })
-
-    events: list[dict[str, object]] = []
-    last_notification_time: pd.Timestamp | None = None
-    last_notification_index: int | None = None
-    for candidate in candidates:
-        first_index = int(candidate["first_anomaly_index"])
-        if last_notification_index is not None:
-            gap_series = starts.diff().dt.total_seconds().to_numpy()
-            recording_gap = bool(
-                np.any(
-                    gap_series[last_notification_index + 1 : first_index + 1]
-                    > max_start_gap_seconds
-                )
-            )
-            if recording_gap:
-                last_notification_time = None
-                last_notification_index = None
-
-        notification_issued = (
-            last_notification_time is None
-            or (
-                pd.Timestamp(candidate["first_alert_time"]) - last_notification_time
-            ).total_seconds() >= cooldown_minutes * 60.0
-        )
-        candidate["notification_issued"] = notification_issued
-        events.append(candidate)
-        if notification_issued:
-            last_notification_time = pd.Timestamp(candidate["first_alert_time"])
-            last_notification_index = int(candidate["last_anomaly_index"])
-
-    effective_predictions = np.zeros(len(scores), dtype=bool)
-    event_rows: list[dict[str, object]] = []
-    for event_id, event in enumerate(events, start=1):
-        active_indices = list(event["active_indices"])
-        if event["notification_issued"]:
-            effective_predictions[active_indices] = True
-        event_rows.append({
-            "event_id": event_id,
-            "start_time": event["start_time"],
-            "first_alert_time": event["first_alert_time"],
-            "end_time": event["end_time"],
-            "alarm_clear_time": event["alarm_clear_time"],
-            "alarm_clear_observed": event["alarm_clear_observed"],
-            "notification_issued": event["notification_issued"],
-            "alarm_duration_minutes": max(
-                0.0,
-                (
-                    pd.Timestamp(event["alarm_clear_time"])
-                    - pd.Timestamp(event["first_alert_time"])
-                ).total_seconds() / 60.0,
-            ),
-            "anomalous_windows": event["anomalous_windows"],
-            "bridged_normal_windows": event["bridged_normal_windows"],
-            "max_score": event["max_score"],
-            "mean_anomaly_score": event["mean_anomaly_score"],
-        })
-
-    event_columns = [
-        "event_id",
-        "start_time",
-        "first_alert_time",
-        "end_time",
-        "alarm_clear_time",
-        "alarm_clear_observed",
-        "notification_issued",
-        "alarm_duration_minutes",
-        "anomalous_windows",
-        "bridged_normal_windows",
-        "max_score",
-        "mean_anomaly_score",
-    ]
-    return pd.DataFrame(event_rows, columns=event_columns), effective_predictions
+_build_alarm_events = build_alarm_events
 
 
 def _failure_event_metrics(
@@ -263,13 +91,17 @@ def _failure_event_metrics(
         event_failure_ids.append(matched)
     events = events.copy()
     events["matched_failure_id"] = event_failure_ids
-    events["false_alarm"] = events["matched_failure_id"].isna()
+    events["unmatched_to_documented_failure"] = (
+        events["matched_failure_id"].isna()
+    )
     events["suppressed_by_cooldown"] = ~events["notification_issued"]
 
     notifications = events.loc[events["notification_issued"]]
     matched_ids = set(notifications["matched_failure_id"].dropna().astype(str))
     matched_events = int(notifications["matched_failure_id"].notna().sum())
-    false_alarm_events = int(notifications["false_alarm"].sum())
+    unmatched_alarm_events = int(
+        notifications["unmatched_to_documented_failure"].sum()
+    )
     detected_failures = sum(
         str(failure["id"]) in matched_ids for failure in observed_failures
     )
@@ -305,15 +137,15 @@ def _failure_event_metrics(
         "alarm_events": len(notifications),
         "suppressed_alarm_events": int((~events["notification_issued"]).sum()),
         "matched_alarm_events": matched_events,
-        "false_alarm_events": false_alarm_events,
+        "unmatched_alarm_events": unmatched_alarm_events,
         "observed_failure_events": len(observed_failures),
         "detected_failure_events": detected_failures,
         "event_precision": float(precision),
         "event_recall": float(recall),
         "event_f1": float(f1),
         "observed_normal_hours": normal_hours,
-        "false_alarm_events_per_24h": (
-            float(false_alarm_events * 24.0 / normal_hours)
+        "unmatched_alarm_events_per_24h": (
+            float(unmatched_alarm_events * 24.0 / normal_hours)
             if normal_hours > 0
             else None
         ),
@@ -392,9 +224,12 @@ def main() -> None:
     model_config = json.loads(
         (paths.model_dir / "config.json").read_text(encoding="utf-8")
     )
-    max_start_gap_seconds = (
-        float(model_config.get("stride", 1))
-        * float(model_config.get("max_gap_seconds", 60))
+    max_start_gap_seconds = float(
+        alarm_policy.matched_comparison.get(
+            "recording_gap_break_seconds",
+            model_config.get("stride", 1)
+            * float(model_config.get("resampling_interval_seconds", 10)),
+        )
     )
     thresholds = calibrated[
         ["normal_validation_percentile", "threshold"]
@@ -411,6 +246,8 @@ def main() -> None:
                     policy = {
                         "normal_validation_percentile": percentile,
                         "threshold": threshold,
+                        "window_size": int(model_config["window_size"]),
+                        "stride": int(model_config["stride"]),
                         "min_anomalous_windows": persistence,
                         "bridge_normal_windows": bridge,
                         "cooldown_minutes": cooldown,
@@ -446,8 +283,8 @@ def main() -> None:
                     )
                     metric_rows.append({
                         **policy,
-                        "validation_normal_false_alarm_events_per_24h":
-                            validation_metrics["false_alarm_events_per_24h"],
+                        "validation_normal_unmatched_alarm_events_per_24h":
+                            validation_metrics["unmatched_alarm_events_per_24h"],
                         "validation_point_precision": validation_metrics["precision"],
                         "validation_point_recall": validation_metrics["recall"],
                         "validation_point_f1": validation_metrics["f1"],
@@ -463,8 +300,8 @@ def main() -> None:
                         "validation_event_recall": validation_metrics["event_recall"],
                         "validation_event_f1": validation_metrics["event_f1"],
                         "validation_alarm_events": validation_metrics["alarm_events"],
-                        "validation_false_alarm_events":
-                            validation_metrics["false_alarm_events"],
+                        "validation_unmatched_alarm_events":
+                            validation_metrics["unmatched_alarm_events"],
                         **{f"test_{key}": value for key, value in test_metrics.items()},
                     })
                     test_events.insert(0, "cooldown_minutes", cooldown)
@@ -491,11 +328,11 @@ def main() -> None:
         "min_anomalous_windows",
         "bridge_normal_windows",
         "cooldown_minutes",
-        "validation_normal_false_alarm_events_per_24h",
+        "validation_normal_unmatched_alarm_events_per_24h",
         "validation_point_recall",
         "validation_failure_3_detected",
         "validation_event_recall",
-        "test_false_alarm_events_per_24h",
+        "test_unmatched_alarm_events_per_24h",
         "test_precision",
         "test_recall",
         "test_f1",

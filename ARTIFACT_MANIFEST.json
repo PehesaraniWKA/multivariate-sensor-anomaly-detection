@@ -1,0 +1,528 @@
+{
+  "manifest_version": "1.0",
+  "generated_at": "2026-12-16",
+  "repository": "PehesaraniWKA/multivariate-sensor-anomaly-detection",
+  "external_publication": "No external artifact upload is performed by this manifest or its scripts.",
+  "artifacts": [
+    {
+      "path": "configs/config.yaml",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 1999,
+      "sha256": "6a8e6a54a09d0bc4f9ade6d846a9163b1d447c3d0d961abd65ff6b6c4c92312d",
+      "retrieval": "Obtain from the original authorized project artifact source or regenerate the documented experiment."
+    },
+    {
+      "path": "configs/inference_models.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 2030,
+      "sha256": "7c0645b21a8e2c7bb2a8ec5b6a82e4da93158064b98307dcc8e610d356483777",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "data/processed_causal_v1/test.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 66591968,
+      "sha256": "d21206452ac143911473b237e313e67f252dd0af623801b304248adc5832245b",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "data/processed_causal_v1/train.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 169161642,
+      "sha256": "f99f6d75164d950ab4227f46e112f14f05d01e96213b34ed7c202aa3ade2546d",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "data/processed_causal_v1/validation.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 53487206,
+      "sha256": "a613480493bb0e2736b52a11179426856c77ac914bc3719bdc13585130279723",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "data/raw/Data Description_Metro.pdf",
+      "role": "raw_dataset",
+      "required": true,
+      "bytes": 81208,
+      "sha256": "b00fac0e8899854078309bef4adaa480d82ecf14dc81c5097c3646973e824127",
+      "retrieval": "Obtain from the original authorized project artifact source or regenerate the documented experiment."
+    },
+    {
+      "path": "data/raw/MetroPT3(AirCompressor).csv",
+      "role": "raw_dataset",
+      "required": true,
+      "bytes": 218300507,
+      "sha256": "db30ccb4ea402e3c8bf2c99db06e288d4f2a772f6928f9dbe26a920d69793e24",
+      "retrieval": "Run scripts/download_metropt3.py"
+    },
+    {
+      "path": "models/isolation_forest_causal_v1/config.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 161,
+      "sha256": "37777c96e204ec2f699b52d3780c4ff31a946f87a4bf77b5d488d572568c87f0",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/isolation_forest_causal_v1/experiment_metadata.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 1241,
+      "sha256": "93f7140304bb916c2388bf85876720864cfa3da6241218c2d207b1f4cbc00053",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/isolation_forest_causal_v1/experiment_registry.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 3484,
+      "sha256": "f177320b517501068320fd8b0b0c66a529563fe1279978347f4a5c77a4f15a38",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/isolation_forest_causal_v1/isolation_forest_model.joblib",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 2191229,
+      "sha256": "8351e026f1e17b82c1c8927aeb2160a7be918150de1af8ba180fb528c21774e9",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/isolation_forest_causal_v1/selected_policy.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 288,
+      "sha256": "c41fbd7e3a4b4710d2a0ec2808963b90d5cc5962e60cb9bd5149c454d47039b7",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/lstm_autoencoder_causal_v1/config.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 3289,
+      "sha256": "07339fa83c8e7986dbc4363eb454a81e7b9a04131f289aa452350ab3ac93f600",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/lstm_autoencoder_causal_v1/model_state_dict.pt",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 233965,
+      "sha256": "43fe11942277d6f264692c76c35bcc61403a967cdb1b7c580121e22a9f1296a7",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/lstm_autoencoder_causal_v1/training_history.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 1270,
+      "sha256": "85a503e2d631d4fdf06c5c1bfa66e10e5697f32884e88c5d3c67c4cd7f859319",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/lstm_autoencoder_causal_weighted_v1/config.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 4086,
+      "sha256": "887076ddb3e1e94abe42d6b9f1034754618ca19e12b8f1ebd03e79536d3d85e7",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/lstm_autoencoder_causal_weighted_v1/model_state_dict.pt",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 233965,
+      "sha256": "9f75423f8a944d98d62a7fb2a12e11c7d02638878f85d2043968d583d0549082",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/lstm_autoencoder_causal_weighted_v1/selected_threshold.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 154,
+      "sha256": "bcd1733ec725429da60f3b5a794d829bdfaa2b994cb58150e25cc72df6c6880f",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/lstm_autoencoder_causal_weighted_v1/training_history.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 1018,
+      "sha256": "1538e5565915409656c44a7afa714f94ec48308375ec987c4d44b98f45e581a5",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/temporal_isolation_forest_causal_v1/config.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 161,
+      "sha256": "37777c96e204ec2f699b52d3780c4ff31a946f87a4bf77b5d488d572568c87f0",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/temporal_isolation_forest_causal_v1/experiment_registry.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 2872,
+      "sha256": "c0b0789d452c60851580e5f34ebdf6f34c9b60a040be282765d5deb2ca4a2c4c",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/temporal_isolation_forest_causal_v1/isolation_forest_model.joblib",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 2223267,
+      "sha256": "d5a1a6586bb3e221a99f605ff9eec25d7d263f5421a48936b8923128c12d54fe",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/temporal_isolation_forest_causal_v1/selected_policy.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 297,
+      "sha256": "24487440016874f83143b2f9b8e619a39feb6bc12981beabadcac574c7361219",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "models/temporal_isolation_forest_causal_v1/temporal_feature_scaler.joblib",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 4097,
+      "sha256": "ad348296ac2d351e26226eaf0354b2a56fd997731779b78c28e190c6556cd472",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/causal_alarm_events.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 216832,
+      "sha256": "ce143bb3ed1c62723147e1aabaf0a0ff40ea422994949171a736e8e9a0b5e7d4",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/causal_alarm_policy_config.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 1059,
+      "sha256": "7be55d2099bb57c98db78aa36de2766018cc0aae974334ac8d6af8fce7f2c378",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/causal_dataset_summary.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 4633,
+      "sha256": "374d4550dc4b5fd41fb847fd3b03abdc7572b625431e3771ca687541ca98c8f3",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/causal_experiment_summary.md",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 5015,
+      "sha256": "65e51bd7c43ac331693a20294673ddbc123f8857d01a1b202689075079552676",
+      "retrieval": "Obtain from the original authorized project artifact source or regenerate the documented experiment."
+    },
+    {
+      "path": "results/metrics/causal_v1/causal_failure_event_analysis.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 146985,
+      "sha256": "2bc6633864f5d9fd80cccfb2741494b29f2bc0e98ce13fd5572b0c931f91c313",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/causal_model_comparison.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 18477,
+      "sha256": "789fb00021e0672d3215dccb8d45210d8c2e43cf712884d39e2cc76760c97fd6",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/causal_preprocessing_metadata.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 5374,
+      "sha256": "3d7a961ded99ed7a7ce331cb03429400c542f6535ca45805ce39fecad0c4dc4a",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/causal_vs_retrospective_comparison.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 8202,
+      "sha256": "f9565188a6850aebfb59e878fe36c715060569d4299d8c1f2169842a99ff901d",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/isolation_forest_alarm_policy_comparison.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 16218,
+      "sha256": "1875208ed06ddc5115eff6707bd1cf4060171af2d3fb79793950ecb5e53971c7",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/isolation_forest_test_alarm_events.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 193137,
+      "sha256": "7947cd0acedb48bc9e4c11a1a7895cf0d7e2736f32a5743d5977dac00e3724d7",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/isolation_forest_test_scores.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 3459801,
+      "sha256": "6804e9ef4e1de656f8080638efc70618f70bfedb2bec49398c6d668300740900",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/isolation_forest_threshold_calibration.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 287,
+      "sha256": "ed4b98fa8ab3a4eec2f53c5fc01ddab56c699cdb4b7d5c2cffdb44478597a906",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/isolation_forest_validation_alarm_events.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 1980115,
+      "sha256": "01e736653a178779cb3acf95f1a3cdaa22b72e80bf1700a8042ccffa9794a12b",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/isolation_forest_validation_scores.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 2790186,
+      "sha256": "ccd78691128d817dc6a4baf5beb4e980af023f79ec5363da64f70393a2b0fcb3",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/lstm_alarm_policy_comparison.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 16455,
+      "sha256": "238e5089995763c1d561dceed64e3af1a6af34ffcd503d76374a3e6846b6685a",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/lstm_evaluation_metrics.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 952,
+      "sha256": "898385f493a49da8af52e3e3794768425d9d1b5d4d27b7cf37f960d4ccd699d4",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/lstm_isolation_forest_comparison.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 1998,
+      "sha256": "18f2ac77f1ae0f18be560157da384e9ebceceaeaa5beee397770439d44118d51",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/lstm_isolation_forest_matched_policy_comparison.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 1278,
+      "sha256": "04acd65ff5d622f490ba8a5f11cc8b806c411b75a85faa7d453708da1e97f84c",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/lstm_test_alarm_events.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 11407780,
+      "sha256": "3f2dd7363e479215a66fb3862333014a6c861ed0400a7b55ff1af9154e5a9430",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/lstm_test_events_by_threshold.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 551440,
+      "sha256": "b6c632fb955ae61768bfdb4deceb81ad9ee722cb98bbf8e4e800969ab492c266",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/lstm_test_scores.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 3037786,
+      "sha256": "7bc7a60a1b4b606caeaf57b5eafa2f6ee985a925d723a878e418e8f93ccfeec9",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/lstm_threshold_calibration.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 1279,
+      "sha256": "f0ac0b6db599f2164623d002daab99dfcd8c2c076b7a1be5621bde3e8ae0e1fc",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/lstm_validation_alarm_events.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 2267772,
+      "sha256": "9a2999ee5b618a556702676035126588a5df91dca0c61c1524a2548d3cb3c003",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/lstm_validation_scores.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 2463981,
+      "sha256": "efa97d279b8e1e4a0b69cd42a3b5ac8dfc904771ad1d68cb492503cb3d21a5e3",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/preprocessing_summary.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 5968,
+      "sha256": "14e1206218a9c02f54c5d2c7d8783031291e3b4edb8d15dc903c4b989c0c4015",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/temporal_isolation_forest_test_alarm_events.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 5836,
+      "sha256": "71aaa6b23300f57521a4e5b36413387d76e20d781ccb65cd04342497e408edfb",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/temporal_isolation_forest_test_scores.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 3464299,
+      "sha256": "79a4aa962c1c818ead9d371461abcc6a19ddd2e515480e430ca2dd02d2714d6a",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/temporal_isolation_forest_validation_alarm_events.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 40977,
+      "sha256": "2f0bae90c930748b897e66219dc7866c04081be77921386f6b90947aa1b1df68",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/causal_v1/temporal_isolation_forest_validation_scores.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 2789880,
+      "sha256": "be657da05ab886e2af2cbc6e11a4393ffee9e87ff6aa6aaf64c301d1f85a73b9",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/inference_validation_v1/inference_consistency_report.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 2860,
+      "sha256": "daab26d6fa10df907b58863c2a56ba45c2eb0479605d9c0dca4b19486f044b8e",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/lstm_weighted_causal_v1/baseline_lstm_test_failure_warnings.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 431,
+      "sha256": "7b50349b67688ba3504fcc5569bfdea51d06a9d4da5d774271444e1b3093c1b0",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/lstm_weighted_causal_v1/lstm_weighted_ablation.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 1234,
+      "sha256": "ea27f7ffffc292bba069d7e64620b2cd2b8c52547158222ef59d1a2b61ce0295",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/lstm_weighted_causal_v1/weighted_lstm_experiment_metadata.json",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 6830,
+      "sha256": "7823d1428914adeca34569abb8ee2d72acff3a9af5ea30aef137662be62c828f",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/lstm_weighted_causal_v1/weighted_lstm_test_alarm_events.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 109423,
+      "sha256": "26bcc9fc29aab9e57285f767ea7247f47ce365c650a58aac29df4de08e3918e9",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/lstm_weighted_causal_v1/weighted_lstm_test_failure_warnings.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 431,
+      "sha256": "5360898e7d3145d1761d0ebc3d854e2d5bf9b3f919180ca2e4b271f46bc7b673",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/lstm_weighted_causal_v1/weighted_lstm_test_scores.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 3039749,
+      "sha256": "71c72027e45c954716f49c1fd100246114ed5dab0fda46e89b184b19604c1b4c",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/lstm_weighted_causal_v1/weighted_lstm_test_unmatched_alarms.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 122199,
+      "sha256": "4a51ccbf1639d00b1297bd4b69d8b38607b7f7653f52d8daf4ac067ad867b489",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/lstm_weighted_causal_v1/weighted_lstm_validation_failure_warnings.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 430,
+      "sha256": "2d22f79283ab9b2d0e296f38f8c3ca75e23153e82df037f9f620725e8cbeb935",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/lstm_weighted_causal_v1/weighted_lstm_validation_scores.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 2464578,
+      "sha256": "fb7473c5056b16d3b18d3ddd691e04f87c0ca1239a4466dac112a815962d3609",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "results/metrics/lstm_weighted_causal_v1/weighted_lstm_validation_unmatched_alarms.csv",
+      "role": "model_or_metric_or_config",
+      "required": true,
+      "bytes": 25926,
+      "sha256": "0a10dc86cc990e2b695ffc60f46d5d1bf43dd88517db322e7144dcddd273cead",
+      "retrieval": "Not publishable by this repository; use the documented local artifact-regeneration instructions in DEMONSTRATION_GUIDE.md."
+    },
+    {
+      "path": "examples/metropt3_offline_inference_demo.csv",
+      "role": "synthetic_demonstration",
+      "required": false,
+      "bytes": 4468,
+      "sha256": "867de06705981b6c6cf28dd3273344c7a3c5bd2bfe1afb0219050c3b5dc655dd",
+      "retrieval": "Generated and committed as a synthetic demonstration; never substitute for real MetroPT-3 data."
+    }
+  ]
+}

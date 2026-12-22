@@ -14,6 +14,7 @@ import pandas as pd
 from data.experiment_paths import resolve_experiment_paths
 from data.loader import load_config
 from data.understanding import DOCUMENTED_FAILURE_REPORTS
+from evaluation.alarm_policy import AlarmPolicyConfig
 from evaluation.metrics import compute_metrics
 
 
@@ -181,12 +182,18 @@ def _evaluate_events(
         )
         event_failure_ids.append(match)
     events["matched_failure_id"] = event_failure_ids
-    events["false_alarm"] = events["matched_failure_id"].isna()
+    events["unmatched_to_documented_failure"] = (
+        events["matched_failure_id"].isna()
+    )
 
     matched_ids = set(events["matched_failure_id"].dropna().astype(str))
     total_events = len(events)
-    matched_events = int((~events["false_alarm"]).sum()) if total_events else 0
-    false_alarm_events = total_events - matched_events
+    matched_events = (
+        int((~events["unmatched_to_documented_failure"]).sum())
+        if total_events
+        else 0
+    )
+    unmatched_alarm_events = total_events - matched_events
     detected_failures = sum(
         str(failure["id"]) in matched_ids for failure in observed_failures
     )
@@ -223,15 +230,15 @@ def _evaluate_events(
     metrics: dict[str, object] = {
         "test_alarm_events": total_events,
         "test_matched_alarm_events": matched_events,
-        "test_false_alarm_events": false_alarm_events,
+        "test_unmatched_alarm_events": unmatched_alarm_events,
         "test_observed_failures": len(observed_failures),
         "test_detected_failures": detected_failures,
         "test_event_precision": float(event_precision),
         "test_event_recall": float(event_recall),
         "test_event_f1": float(event_f1),
         "test_observed_normal_hours": normal_hours,
-        "test_false_alarm_events_per_24h": (
-            float(false_alarm_events * 24.0 / normal_hours)
+        "test_unmatched_alarm_events_per_24h": (
+            float(unmatched_alarm_events * 24.0 / normal_hours)
             if normal_hours > 0
             else None
         ),
@@ -249,6 +256,7 @@ def main() -> None:
 
     root = Path(__file__).resolve().parents[1]
     config = load_config(root / "configs" / "config.yaml")
+    alarm_policy = AlarmPolicyConfig.from_config(config)
     paths = resolve_experiment_paths(
         root,
         args.run_name,
@@ -274,12 +282,12 @@ def main() -> None:
     model_config = json.loads(
         (paths.model_dir / "config.json").read_text(encoding="utf-8")
     )
-    max_start_gap_seconds = (
-        float(model_config.get("stride", 1))
-        * float(model_config.get("max_gap_seconds", 60))
+    max_start_gap_seconds = float(
+        alarm_policy.matched_comparison["recording_gap_break_seconds"]
     )
     thresholds, validation_failure_mask = _normal_validation_thresholds(
-        validation_scores
+        validation_scores,
+        percentiles=alarm_policy.calibration_percentiles,
     )
     test_failure_mask = _failure_overlap_mask(
         test_scores,

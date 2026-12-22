@@ -1,0 +1,42 @@
+{
+  "registry_version": "causal_inference_v1",
+  "default_model_id": "causal_isolation_forest_v1",
+  "models": [
+    {
+      "model_id": "causal_isolation_forest_v1",
+      "display_name": "Isolation Forest · causal_v1",
+      "model_type": "isolation_forest",
+      "artifact_path": "models/isolation_forest_causal_v1",
+      "role": "recommended_primary",
+      "threshold_source": "artifact:selected_policy.json",
+      "known_limitations": "Selected from limited retrospective evaluation with one documented test failure; not evidence of industrial deployment readiness."
+    },
+    {
+      "model_id": "causal_temporal_isolation_forest_v1",
+      "display_name": "Temporal Isolation Forest · causal_v1",
+      "model_type": "temporal_isolation_forest",
+      "artifact_path": "models/temporal_isolation_forest_causal_v1",
+      "role": "alternative",
+      "threshold_source": "artifact:selected_policy.json",
+      "known_limitations": "Low test window recall and one documented test failure; evaluation is retrospective/exploratory."
+    },
+    {
+      "model_id": "causal_lstm_v1",
+      "display_name": "LSTM Autoencoder · causal_v1",
+      "model_type": "lstm_autoencoder",
+      "artifact_path": "models/lstm_autoencoder_causal_v1",
+      "role": "alternative",
+      "threshold_source": "causal_alarm_policy_config.json",
+      "known_limitations": "Sparse labels, one documented test failure, and an inspected test period limit generalization claims."
+    },
+    {
+      "model_id": "causal_weighted_lstm_v1",
+      "display_name": "Weighted LSTM · experimental ablation",
+      "model_type": "lstm_autoencoder",
+      "artifact_path": "models/lstm_autoencoder_causal_weighted_v1",
+      "role": "experimental_ablation",
+      "threshold_source": "artifact:selected_threshold.json",
+      "known_limitations": "One weighted-loss ablation performed worse on average precision, alarm-policy F1, event F1, and unmatched-alarm burden; not the recommended model."
+    }
+  ]
+}

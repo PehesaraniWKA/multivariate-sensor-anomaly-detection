@@ -52,13 +52,16 @@ anomaly_grouping:
   # warning_horizon: null
 
 alarm_policy:
-  validation_false_alarm_budget_per_24h: 5.0
+  validation_unmatched_alarm_budget_per_24h: 5.0
   calibration_percentiles: [95.0, 97.0, 99.0]
   persistence_options: [1, 2, 3]
   bridge_normal_window_options: [0, 1]
   cooldown_minutes_options: [0.0, 5.0]
   matched_comparison:
     normal_validation_percentile: 99.0
+    window_size: 60
+    stride: 6
+    recording_gap_break_seconds: 60
     min_anomalous_windows: 1
     bridge_normal_windows: 1
     cooldown_minutes: 5.0
