@@ -544,22 +544,30 @@ def _render_inference_event(
         key="offline_inference_event",
     )
     event = result.events.iloc[selected]
+    activation_time = pd.Timestamp(event["first_alert_time"])
+    notification_time = pd.Timestamp(event["notification_time"])
+    clear_time = pd.Timestamp(event["alarm_clear_time"])
     metric_columns = st.columns(4)
     metric_columns[0].metric(
         "Alarm activation",
-        pd.Timestamp(event["first_alert_time"]).strftime("%Y-%m-%d %H:%M:%S"),
+        activation_time.strftime("%H:%M:%S"),
     )
     metric_columns[1].metric(
         "Simulated notification",
-        pd.Timestamp(event["notification_time"]).strftime("%H:%M:%S"),
+        notification_time.strftime("%H:%M:%S"),
     )
     metric_columns[2].metric(
         "Alarm clear time",
-        pd.Timestamp(event["alarm_clear_time"]).strftime("%H:%M:%S"),
+        clear_time.strftime("%H:%M:%S"),
     )
     metric_columns[3].metric(
         "Alarm duration",
         f"{float(event['alarm_duration_minutes']):.1f} min",
+    )
+    st.caption(
+        f"Full timestamps — activation: {activation_time:%Y-%m-%d %H:%M:%S} · "
+        f"notification: {notification_time:%Y-%m-%d %H:%M:%S} · "
+        f"clear: {clear_time:%Y-%m-%d %H:%M:%S}"
     )
     clear_status = (
         "Observed"
