@@ -257,24 +257,44 @@ def render_overview(registry: dict[str, InferenceModelSpec]) -> None:
         return
 
     st.success(
-        f"Recommended primary: **{primary.display_name}**. Its saved causal-v1 "
-        f"alarm-policy window F1 is {primary_result['window_f1']:.3f}, with "
+        f"Recommended primary · saved causal-v1 alarm F1 "
+        f"{primary_result['window_f1']:.3f} · "
         f"{primary_result['unmatched_alarm_events_per_observed_day']:.3f} "
-        "unmatched alarms per observed day."
+        "unmatched alarms per observed day"
     )
     st.caption(
         "Recommendation is based on limited, previously inspected offline "
         "evaluation. It does not establish industrial deployment readiness."
     )
-    columns = st.columns(4)
-    columns[0].metric("Selected causal model", primary.display_name)
-    columns[1].metric("Model version", primary.version)
-    columns[2].metric("Validation threshold", f"{primary.threshold:.6f}")
-    columns[3].metric(
-        "Alarm policy",
-        f"{primary.window_size}×{primary.stride}, "
-        f"{primary.alarm_policy['cooldown_minutes']:g}-min cooldown",
-    )
+    with st.container(border=True):
+        st.markdown("#### Selected causal model")
+        st.subheader(primary.display_name)
+        columns = st.columns(3)
+        columns[0].metric("Model version", primary.version)
+        columns[1].metric("Validation threshold", f"{primary.threshold:.6f}")
+        columns[2].metric("Input features", f"{len(primary.raw_feature_schema)} sensors")
+        st.divider()
+        st.markdown("#### Frozen alarm policy")
+        policy_columns = st.columns(3)
+        policy_columns[0].metric("Window", f"{primary.window_size} rows")
+        policy_columns[1].metric("Stride", f"{primary.stride} rows")
+        policy_columns[2].metric(
+            "Persistence",
+            f"{primary.alarm_policy['min_anomalous_windows']} window(s)",
+        )
+        policy_columns = st.columns(3)
+        policy_columns[0].metric(
+            "Gap bridge",
+            f"{primary.alarm_policy['bridge_normal_windows']} window(s)",
+        )
+        policy_columns[1].metric(
+            "Cooldown",
+            f"{primary.alarm_policy['cooldown_minutes']:g} min",
+        )
+        policy_columns[2].metric(
+            "Warning horizon",
+            f"{primary.alarm_policy['warning_horizon_minutes']:g} min",
+        )
     boundaries = _cached_json(
         str(CAUSAL_METRICS / "causal_preprocessing_metadata.json")
     )["split_boundaries"]
